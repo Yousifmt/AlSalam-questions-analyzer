@@ -12,22 +12,42 @@ import {
 } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import FilterPanel from "./filter-panel";
-import { Filter, X } from "lucide-react";
+import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 
 export type SortType = "chapter_asc" | "chapter_desc" | "random";
+export type QuestionSection = "current" | "old";
+
+export type FilterState = {
+  chapter: string[];
+  questionType: string[];
+  showSavedOnly: boolean;
+  quiz: string;
+  recentOnly: boolean;
+  groupSimilarOptions: boolean;
+};
 
 type FilterSheetProps = {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
-  filters: any;
-  setFilters: (filters: any) => void;
+  filters: FilterState;
+  setFilters: (filters: FilterState) => void;
   chapters: string[];
+  chapterCounts: Record<string, number>;
   sort: SortType;
   setSort: React.Dispatch<React.SetStateAction<SortType>>;
   disabled?: boolean;
+  hideQuiz?: boolean;
+  section: QuestionSection;
+  onSectionChange: (section: QuestionSection) => void;
+  currentCount: number;
+  oldCount: number;
   onClearAll: () => void;
+  /** number of questions the current filters produce (live) */
+  resultCount: number;
+  /** number of active filter groups (for the badge / reset button) */
+  activeCount: number;
 };
 
 export default function FilterSheet({
@@ -36,41 +56,65 @@ export default function FilterSheet({
   filters,
   setFilters,
   chapters,
+  chapterCounts,
   sort,
   setSort,
   disabled = false,
+  hideQuiz = false,
+  section,
+  onSectionChange,
+  currentCount,
+  oldCount,
   onClearAll,
+  resultCount,
+  activeCount,
 }: FilterSheetProps) {
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
-      <SheetContent side="left" className="w-full sm:max-w-xs p-0 flex flex-col">
-        <SheetHeader className="p-6 border-b border-border">
-          <SheetTitle className="font-headline text-2xl flex items-center gap-2">
-            <Filter className={cn("text-primary", disabled && "text-muted-foreground")} />
-            Filter & Sort Questions
+      <SheetContent side="left" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="space-y-1 border-b border-border p-5 pr-12">
+          <SheetTitle className="flex items-center gap-2 font-headline text-xl">
+            <SlidersHorizontal className={cn("h-5 w-5 text-primary", disabled && "text-muted-foreground")} />
+            Filters
+            {activeCount > 0 && (
+              <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold leading-none text-primary-foreground">
+                {activeCount}
+              </span>
+            )}
           </SheetTitle>
-          <SheetDescription className="text-gray-400">
-            {disabled
-              ? "Filters are disabled during Exam Mode."
-              : "Refine and reorder the question list based on your criteria."}
+          <SheetDescription className="text-muted-foreground">
+            {disabled ? "Filters are disabled during Exam Mode." : "Results update instantly as you choose."}
           </SheetDescription>
         </SheetHeader>
 
-        <ScrollArea className={cn("flex-1", disabled && "opacity-50 pointer-events-none")}>
+        <ScrollArea className={cn("flex-1", disabled && "pointer-events-none opacity-50")}>
           <FilterPanel
             filters={filters}
             setFilters={setFilters}
             chapters={chapters}
+            chapterCounts={chapterCounts}
             sort={sort}
             setSort={setSort}
-            onCloseSheet={() => setIsOpen(false)}
+            hideQuiz={hideQuiz}
+            section={section}
+            onSectionChange={onSectionChange}
+            currentCount={currentCount}
+            oldCount={oldCount}
           />
         </ScrollArea>
 
-        <SheetFooter className="p-4 border-t border-border bg-background">
-          <Button variant="outline" className="w-full" onClick={onClearAll} disabled={disabled}>
-            <X className="mr-2 h-4 w-4" />
-            Clear All Filters
+        <SheetFooter className="flex-row gap-2 border-t border-border bg-background p-4 sm:space-x-0">
+          <Button
+            variant="outline"
+            className="border-foreground/30"
+            onClick={onClearAll}
+            disabled={disabled || activeCount === 0}
+          >
+            <RotateCcw className="mr-2 h-4 w-4" />
+            Reset
+          </Button>
+          <Button className="flex-1" onClick={() => setIsOpen(false)}>
+            Show {resultCount} {resultCount === 1 ? "question" : "questions"}
           </Button>
         </SheetFooter>
       </SheetContent>

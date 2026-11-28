@@ -14,4 +14,6 @@ export type Question = {
   createdAt: string;
   updatedAt: string;
   imageUrl?: string;
+  /** Position of the question inside its chapter, following the order of the course slides. */
+  slideOrder?: number;
 };

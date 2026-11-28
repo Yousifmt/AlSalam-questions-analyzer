@@ -9,7 +9,11 @@ import { ExplanationPanel } from "@/components/qbank/explanation-panel";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { Skeleton } from "@/components/ui/skeleton";
-import FilterSheet from "@/components/qbank/filter-sheet";
+import FilterSheet, {
+  type FilterState,
+  type QuestionSection,
+  type SortType,
+} from "@/components/qbank/filter-sheet";
 import { LockProvider } from "@/context/lock-context";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronUp } from "lucide-react";
@@ -35,20 +39,20 @@ import {
   normalizeText,
 } from "@/components/qbank/similar-options";
 
+import ActiveFilters from "@/components/qbank/active-filters";
+import { MAIN_QUESTIONS_LIMIT, RECENT_DAYS, getQuizSlice } from "@/components/qbank/filter-config";
+
 const EXAM_QUESTION_COUNT = 90;
-const RECENT_DAYS = 10;
 
 export type ExamMode = "during" | "after";
-export type SortType = "chapter_asc" | "chapter_desc" | "random";
+export type { SortType };
 
-const initialFilters = {
-  chapter: [] as string[],
-  questionType: [] as string[],
+const initialFilters: FilterState = {
+  chapter: [],
+  questionType: [],
   showSavedOnly: false,
   quiz: "all",
   recentOnly: false,
-
-  // ✅ NEW toggle
   groupSimilarOptions: false,
 };
 
@@ -70,6 +74,17 @@ const getChapterNumber = (chapterString: string) => {
   return match ? parseInt(match[1], 10) : Infinity;
 };
 
+// Questions without a slideOrder keep their previous relative order (sort is stable).
+const getSlideOrder = (q: Question) => (typeof q.slideOrder === "number" ? q.slideOrder : 1e9);
+
+// chapter first, then the position of the matching slide inside that chapter
+const compareByChapterThenSlide = (a: Question, b: Question, chapterDir: 1 | -1 = 1) => {
+  const ca = getChapterNumber(a.chapter);
+  const cb = getChapterNumber(b.chapter);
+  if (ca !== cb) return chapterDir * (ca < cb ? -1 : 1);
+  return getSlideOrder(a) - getSlideOrder(b);
+};
+
 export default function Home() {
   const [questions, setQuestions] = React.useState<Question[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -77,6 +92,7 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [filters, setFilters] = React.useState(initialFilters);
   const [sort, setSort] = React.useState<SortType>("chapter_asc");
+  const [section, setSection] = React.useState<QuestionSection>("current");
   const [showAllAnswers, setShowAllAnswers] = React.useState(false);
   const [userAnswers, setUserAnswers] = React.useState<Record<string, string | string[]>>({});
 
@@ -120,11 +136,47 @@ export default function Home() {
     fetchQuestions();
   }, [fetchQuestions]);
 
+  // Split by date added: newest MAIN_QUESTIONS_LIMIT -> main view, the rest -> old questions.
+  const { currentPool, oldPool } = React.useMemo(() => {
+    const byNewest = [...questions].sort((a, b) => {
+      const ta = getCreatedAtDate((a as any).createdAt)?.getTime() ?? 0;
+      const tb = getCreatedAtDate((b as any).createdAt)?.getTime() ?? 0;
+      if (tb !== ta) return tb - ta;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; // stable tie-break (batch-saved questions share a timestamp)
+    });
+    return {
+      currentPool: byNewest.slice(0, MAIN_QUESTIONS_LIMIT),
+      oldPool: byNewest.slice(MAIN_QUESTIONS_LIMIT),
+    };
+  }, [questions]);
+
+  const activePool = section === "current" ? currentPool : oldPool;
+
   const allChapters = React.useMemo(() => {
     const chapters = new Set<string>();
-    questions.forEach((q) => q.chapter && chapters.add(q.chapter));
+    activePool.forEach((q) => q.chapter && chapters.add(q.chapter));
     return Array.from(chapters).sort((a, b) => getChapterNumber(a) - getChapterNumber(b));
-  }, [questions]);
+  }, [activePool]);
+
+  // number of questions per chapter in the pool being viewed (shown next to each chapter in the filter)
+  const chapterCounts = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    activePool.forEach((q) => {
+      if (q.chapter) counts[q.chapter] = (counts[q.chapter] ?? 0) + 1;
+    });
+    return counts;
+  }, [activePool]);
+
+  // how many filter groups are active (badge on the Filters button / Reset enabled)
+  const activeFilterCount =
+    (section === "old" ? 1 : 0) +
+    (filters.quiz !== "all" ? 1 : 0) +
+    (filters.chapter.length > 0 ? 1 : 0) +
+    (filters.questionType.length > 0 ? 1 : 0) +
+    (filters.recentOnly ? 1 : 0) +
+    (filters.showSavedOnly ? 1 : 0) +
+    (filters.groupSimilarOptions ? 1 : 0) +
+    (sort !== "chapter_asc" ? 1 : 0);
 
   // meta: similar options inside same question
   const similarMetaById = React.useMemo(() => {
@@ -218,7 +270,7 @@ export default function Home() {
     (arr: Question[]) => {
       if (sort === "random") return seededShuffle(arr, randomSeed);
       if (sort === "chapter_desc") {
-        return [...arr].sort((a, b) => getChapterNumber(b.chapter) - getChapterNumber(a.chapter));
+        return [...arr].sort((a, b) => compareByChapterThenSlide(a, b, -1));
       }
       return arr;
     },
@@ -281,39 +333,14 @@ export default function Home() {
   React.useEffect(() => {
     if (isExamMode) return;
 
-    const chapterSorted = [...questions].sort(
-      (a, b) => getChapterNumber(a.chapter) - getChapterNumber(b.chapter)
-    );
+    const chapterSorted = [...activePool].sort((a, b) => compareByChapterThenSlide(a, b));
 
     let temp = chapterSorted;
 
-    // quiz slicing (same logic you had)
-    if (filters.quiz !== "all") {
-      const quizNumber = parseInt(filters.quiz.replace("quiz", ""), 10);
-      let startIndex = 0;
-      let endIndex = chapterSorted.length;
-
-      if (quizNumber === 1) {
-        startIndex = 0;
-        endIndex = 115;
-      } else if (quizNumber === 2) {
-        startIndex = 115;
-        endIndex = 230;
-      } else if (quizNumber === 3) {
-        startIndex = 230;
-        endIndex = 345;
-      } else if (quizNumber === 4) {
-        startIndex = 345;
-        endIndex = 460;
-      } else if (quizNumber === 5) {
-        startIndex = 460;
-        endIndex = 575;
-      } else if (quizNumber === 6) {
-        startIndex = 575;
-        endIndex = chapterSorted.length;
-      }
-
-      temp = chapterSorted.slice(startIndex, endIndex);
+    // quiz slicing (main view only): the main pool is split, in order, into equal quizzes
+    if (section === "current" && filters.quiz !== "all") {
+      const slice = getQuizSlice(filters.quiz, chapterSorted.length);
+      if (slice) temp = chapterSorted.slice(slice[0], slice[1]);
     }
 
     if (filters.recentOnly) {
@@ -360,7 +387,8 @@ export default function Home() {
     setUserAnswers({});
   }, [
     isExamMode,
-    questions,
+    activePool,
+    section,
     filters,
     searchQuery,
     savedQuestionIds,
@@ -381,10 +409,17 @@ export default function Home() {
   };
 
   const startExam = (mode: ExamMode) => {
-    const shuffled = [...questions].sort(() => 0.5 - Math.random());
+    // Fisher-Yates shuffle (unbiased, unlike sort(() => 0.5 - Math.random()))
+    // The exam draws only from the main (current) questions, not the old ones.
+    const shuffled = [...currentPool];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     const examQuestions = shuffled.slice(0, EXAM_QUESTION_COUNT);
     setFilteredQuestions(examQuestions);
 
+    setSection("current");
     setIsExamMode(true);
     setExamAnswerMode(mode);
     setIsExamFinished(false);
@@ -434,27 +469,29 @@ export default function Home() {
   };
 
   const handleQuestionsAdded = (newQuestions: Question[]) => {
-    const combined = [...questions];
-    newQuestions.forEach((newQ) => {
-      const idx = combined.findIndex((q) => q.id === newQ.id);
-      if (idx !== -1) combined[idx] = newQ;
-      else combined.push(newQ);
-    });
+    setQuestions((prev) => {
+      const combined = [...prev];
+      newQuestions.forEach((newQ) => {
+        const idx = combined.findIndex((q) => q.id === newQ.id);
+        if (idx !== -1) combined[idx] = newQ;
+        else combined.push(newQ);
+      });
 
-    combined.sort(
-      (a: any, b: any) =>
-        (getCreatedAtDate(b?.createdAt)?.getTime() ?? 0) -
-        (getCreatedAtDate(a?.createdAt)?.getTime() ?? 0)
-    );
-    setQuestions(combined);
+      combined.sort(
+        (a: any, b: any) =>
+          (getCreatedAtDate(b?.createdAt)?.getTime() ?? 0) -
+          (getCreatedAtDate(a?.createdAt)?.getTime() ?? 0)
+      );
+      return combined;
+    });
   };
 
   const handleQuestionDeleted = (questionId: string) => {
-    setQuestions(questions.filter((q) => q.id !== questionId));
+    setQuestions((prev) => prev.filter((q) => q.id !== questionId));
   };
 
   const handleQuestionUpdated = (updatedQuestion: Question) => {
-    setQuestions(questions.map((q) => (q.id === updatedQuestion.id ? updatedQuestion : q)));
+    setQuestions((prev) => prev.map((q) => (q.id === updatedQuestion.id ? updatedQuestion : q)));
   };
 
   const toggleSaveQuestion = (questionId: string) => {
@@ -465,9 +502,18 @@ export default function Home() {
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
+  const handleSectionChange = (value: string) => {
+    if (value !== "current" && value !== "old") return;
+    setSection(value);
+    // chapter/quiz selections belong to the previous section's pool
+    setFilters((f) => ({ ...f, chapter: [], quiz: "all" }));
+    scrollToTop();
+  };
+
   const clearAllFilters = () => {
     setFilters({ ...initialFilters });
     setSort("chapter_asc");
+    setSection("current");
   };
 
   return (
@@ -479,9 +525,17 @@ export default function Home() {
           filters={filters}
           setFilters={setFilters}
           chapters={allChapters}
+          chapterCounts={chapterCounts}
+          resultCount={filteredQuestions.length}
+          activeCount={activeFilterCount}
           sort={sort}
           setSort={setSort}
           disabled={isExamMode}
+          hideQuiz={section === "old"}
+          section={section}
+          onSectionChange={handleSectionChange}
+          currentCount={currentPool.length}
+          oldCount={oldPool.length}
           onClearAll={clearAllFilters}
         />
 
@@ -505,6 +559,8 @@ export default function Home() {
                 onGenerateExam={() => setIsExamOptionsDialogOpen(true)}
                 onResetView={resetView}
                 filteredQuestions={filteredQuestions}
+                isOldSection={section === "old"}
+                activeFilterCount={activeFilterCount}
               />
               {isMobile && (
                 <Button
@@ -533,6 +589,19 @@ export default function Home() {
           </div>
 
           <main className="flex-1 w-full max-w-full overflow-x-hidden">
+            {!isLoading && !isExamMode && activeFilterCount > 0 && (
+              <ActiveFilters
+                className="mx-auto max-w-full px-4 pt-4 lg:max-w-screen-lg"
+                filters={filters}
+                setFilters={setFilters}
+                sort={sort}
+                setSort={setSort}
+                section={section}
+                onSectionChange={handleSectionChange}
+                onClearAll={clearAllFilters}
+                resultCount={filteredQuestions.length}
+              />
+            )}
             {isLoading ? (
               <div className="p-4 space-y-4 max-w-full lg:max-w-screen-lg mx-auto">
                 <Skeleton className="h-32 w-full" />
@@ -587,7 +656,7 @@ export default function Home() {
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="py-4 text-center text-4xl font-bold">
-              {examScore} / {EXAM_QUESTION_COUNT}
+              {examScore} / {filteredQuestions.length}
             </div>
             <AlertDialogFooter>
               <AlertDialogAction onClick={() => setIsResultsDialogOpen(false)}>

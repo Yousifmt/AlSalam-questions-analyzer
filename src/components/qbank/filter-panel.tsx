@@ -2,190 +2,323 @@
 "use client";
 
 import * as React from "react";
+import { ArrowDownAZ, ArrowUpAZ, Archive, Bookmark, CalendarClock, Layers, Link2, Shuffle } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { ScrollArea } from "../ui/scroll-area";
-import type { SortType } from "./filter-sheet";
+import { cn } from "@/lib/utils";
+import type { FilterState, QuestionSection, SortType } from "./filter-sheet";
+import { parseChapter, questionTypeOptions, quizOptions, RECENT_DAYS } from "./filter-config";
 
-const RECENT_DAYS = 10;
+/* ---------- small building blocks ---------- */
 
-const questionTypes = [
-  { id: "mcq", label: "Multiple Choice" },
-  { id: "checkbox", label: "Checkboxes" },
-];
+function Group({
+  title,
+  hint,
+  action,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-end justify-between gap-2">
+        <div>
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground/70">{title}</h3>
+          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
 
-const quizzes = [
-  { id: "all", label: "All Questions" },
-  { id: "quiz1", label: "Quiz 1 (1-115)" },
-  { id: "quiz2", label: "Quiz 2 (116-230)" },
-  { id: "quiz3", label: "Quiz 3 (231-345)" },
-  { id: "quiz4", label: "Quiz 4 (346-460)" },
-  { id: "quiz5", label: "Quiz 5 (461-575)" },
-  { id: "quiz6", label: "Quiz 6 (576+)" },
-];
+function Chip({
+  active,
+  onClick,
+  children,
+  className,
+  role = "radio",
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  className?: string;
+  role?: "radio" | "checkbox";
+}) {
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-checked={active}
+      onClick={onClick}
+      className={cn(
+        "rounded-lg border px-3 py-2 text-sm transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active
+          ? "border-primary bg-primary/15 font-medium text-primary"
+          : "border-foreground/25 text-foreground hover:bg-foreground/10",
+        className
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ToggleRow({
+  id,
+  icon,
+  title,
+  description,
+  checked,
+  onChange,
+}: {
+  id: string;
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 rounded-lg border p-3 transition-colors",
+        checked ? "border-primary/60 bg-primary/10" : "border-foreground/25"
+      )}
+    >
+      <Label htmlFor={id} className="flex flex-1 cursor-pointer items-start gap-3">
+        <span className={cn("mt-0.5", checked ? "text-primary" : "text-foreground/70")}>{icon}</span>
+        <span className="flex flex-col gap-0.5">
+          <span className="text-sm font-medium leading-tight">{title}</span>
+          <span className="text-xs font-normal leading-snug text-muted-foreground">{description}</span>
+        </span>
+      </Label>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    </div>
+  );
+}
+
+/* ---------- panel ---------- */
 
 type FilterPanelProps = {
-  filters: any;
-  setFilters: (filters: any) => void;
+  filters: FilterState;
+  setFilters: (filters: FilterState) => void;
   chapters: string[];
+  chapterCounts: Record<string, number>;
   sort: SortType;
   setSort: React.Dispatch<React.SetStateAction<SortType>>;
-  onCloseSheet: () => void;
+  hideQuiz?: boolean;
+  section: QuestionSection;
+  onSectionChange: (section: QuestionSection) => void;
+  currentCount: number;
+  oldCount: number;
 };
+
+const sortOptions: { id: SortType; label: string; icon: React.ReactNode }[] = [
+  { id: "chapter_asc", label: "Chapter 1 → 16", icon: <ArrowDownAZ className="h-4 w-4" /> },
+  { id: "chapter_desc", label: "Chapter 16 → 1", icon: <ArrowUpAZ className="h-4 w-4" /> },
+  { id: "random", label: "Random", icon: <Shuffle className="h-4 w-4" /> },
+];
 
 export default function FilterPanel({
   filters,
   setFilters,
   chapters,
+  chapterCounts,
   sort,
   setSort,
-  onCloseSheet,
+  hideQuiz = false,
+  section,
+  onSectionChange,
+  currentCount,
+  oldCount,
 }: FilterPanelProps) {
-  const handleMultiSelectChange = (filterName: string, value: string) => {
-    const currentValues = filters[filterName] as string[];
-    const newValues = currentValues.includes(value)
-      ? currentValues.filter((v: string) => v !== value)
-      : [...currentValues, value];
-    setFilters({ ...filters, [filterName]: newValues });
+  const toggleIn = (key: "chapter" | "questionType", value: string) => {
+    const cur = filters[key] ?? [];
+    setFilters({
+      ...filters,
+      [key]: cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value],
+    });
   };
 
-  const handleSwitchChange = (filterName: string, checked: boolean) => {
-    setFilters({ ...filters, [filterName]: checked });
-    if (filterName === "showSavedOnly" || filterName === "recentOnly" || filterName === "groupSimilarOptions") {
-      onCloseSheet();
-    }
-  };
-
-  const handleSelectChange = (filterName: string, value: string) => {
-    setFilters({ ...filters, [filterName]: value });
-    if (filterName === "quiz") onCloseSheet();
-  };
+  const allChaptersSelected = chapters.length > 0 && filters.chapter.length === chapters.length;
 
   return (
-    <div className="space-y-6 p-4">
-      <div className="space-y-2">
-        <Label className="font-semibold text-foreground">Sort By</Label>
-        <Select value={sort} onValueChange={(val) => setSort(val as SortType)}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Sort by" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="chapter_asc">Chapter (Ascending)</SelectItem>
-            <SelectItem value="chapter_desc">Chapter (Descending)</SelectItem>
-            <SelectItem value="random">Random</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <Separator />
-
-      <div className="space-y-2">
-        <Label className="font-semibold text-foreground">Quiz</Label>
-        <Select value={filters.quiz} onValueChange={(value) => handleSelectChange("quiz", value)}>
-          <SelectTrigger className="w-full">
-            <SelectValue placeholder="Select a quiz" />
-          </SelectTrigger>
-          <SelectContent>
-            {quizzes.map((quiz) => (
-              <SelectItem key={quiz.id} value={quiz.id}>
-                {quiz.label}
-              </SelectItem>
+    <div className="space-y-7 p-5">
+      {/* Section (only when there are old questions) */}
+      {oldCount > 0 && (
+        <Group title="Show" hint="Old Questions holds the oldest questions in the bank.">
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Question section">
+            {(
+              [
+                { id: "current", label: "Questions", count: currentCount, icon: <Layers className="h-4 w-4" /> },
+                { id: "old", label: "Old Questions", count: oldCount, icon: <Archive className="h-4 w-4" /> },
+              ] as const
+            ).map((opt) => (
+              <Chip
+                key={opt.id}
+                active={section === opt.id}
+                onClick={() => section !== opt.id && onSectionChange(opt.id)}
+                className="flex flex-col items-start gap-0.5"
+              >
+                <span className="flex items-center gap-1.5">
+                  {opt.icon}
+                  {opt.label}
+                </span>
+                <span className="text-xs font-normal text-muted-foreground">{opt.count} questions</span>
+              </Chip>
             ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <Separator />
-
-      {/* ✅ Similar Options Toggle */}
-      <div className="flex items-center justify-between rounded-lg border p-3 shadow-sm">
-        <Label htmlFor="group-similar" className="flex flex-col space-y-1">
-          <span>Group Similar Options</span>
-          <span className="font-normal leading-snug text-gray-400">
-            Group questions that contain similar choices, and keep the closest ones next to each other.
-          </span>
-        </Label>
-        <Switch
-          id="group-similar"
-          checked={!!filters.groupSimilarOptions}
-          onCheckedChange={(checked) => handleSwitchChange("groupSimilarOptions", checked)}
-        />
-      </div>
-
-      <Separator />
-
-      <div className="space-y-3">
-        <Label className="font-semibold text-foreground">Chapter</Label>
-        <ScrollArea className="h-60 w-full rounded-md border p-2">
-          <div className="space-y-2">
-            {chapters.map((chapter) => (
-              <div key={chapter} className="flex items-center space-x-2">
-                <Checkbox
-                  id={`chapter-${chapter}`}
-                  checked={filters.chapter.includes(chapter)}
-                  onCheckedChange={() => handleMultiSelectChange("chapter", chapter)}
-                />
-                <Label htmlFor={`chapter-${chapter}`} className="font-normal">
-                  {chapter}
-                </Label>
-              </div>
-            ))}
-            {chapters.length === 0 && <p className="text-xs text-gray-400">No chapters found.</p>}
           </div>
-        </ScrollArea>
-      </div>
+        </Group>
+      )}
 
-      <Separator />
-
-      <div className="space-y-3">
-        <Label className="font-semibold text-foreground">Status & Type</Label>
-
-        <div className="flex items-center justify-between rounded-lg border p-3 shadow-sm">
-          <Label htmlFor="saved-only" className="flex flex-col space-y-1">
-            <span>Saved Questions</span>
-            <span className="font-normal leading-snug text-gray-400">
-              Only show questions you have bookmarked.
-            </span>
-          </Label>
-          <Switch
-            id="saved-only"
-            checked={filters.showSavedOnly}
-            onCheckedChange={(checked) => handleSwitchChange("showSavedOnly", checked)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between rounded-lg border p-3 shadow-sm">
-          <Label htmlFor="recent-only" className="flex flex-col space-y-1">
-            <span>Latest Added (Last {RECENT_DAYS} Days)</span>
-            <span className="font-normal leading-snug text-gray-400">
-              Show only questions added within the last {RECENT_DAYS} days.
-            </span>
-          </Label>
-          <Switch
-            id="recent-only"
-            checked={!!filters.recentOnly}
-            onCheckedChange={(checked) => handleSwitchChange("recentOnly", checked)}
-          />
-        </div>
-
-        <div className="space-y-2 pt-2">
-          {questionTypes.map((type) => (
-            <div key={type.id} className="flex items-center space-x-2">
-              <Checkbox
-                id={`type-${type.id}`}
-                checked={filters.questionType.includes(type.id)}
-                onCheckedChange={() => handleMultiSelectChange("questionType", type.id)}
-              />
-              <Label htmlFor={`type-${type.id}`} className="font-normal">
-                {type.label}
-              </Label>
-            </div>
+      {/* Sort */}
+      <Group title="Sort by">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Sort questions">
+          {sortOptions.map((opt) => (
+            <Chip
+              key={opt.id}
+              active={sort === opt.id}
+              onClick={() => setSort(opt.id)}
+              className="flex items-center justify-center gap-1.5 text-center"
+            >
+              {opt.icon}
+              <span className="whitespace-nowrap">{opt.label}</span>
+            </Chip>
           ))}
         </div>
-      </div>
+      </Group>
+
+      {/* Quiz */}
+      {!hideQuiz && (
+        <Group title="Quiz" hint="The questions are split in order into 6 equal quizzes.">
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Quiz">
+            <Chip
+              active={filters.quiz === "all"}
+              onClick={() => setFilters({ ...filters, quiz: "all" })}
+              className="flex flex-col items-center gap-0.5 text-center"
+            >
+              <span>All</span>
+              <span className="text-[11px] font-normal text-muted-foreground">{currentCount}</span>
+            </Chip>
+            {quizOptions.map((q) => (
+              <Chip
+                key={q.id}
+                active={filters.quiz === q.id}
+                onClick={() => setFilters({ ...filters, quiz: filters.quiz === q.id ? "all" : q.id })}
+                className="flex flex-col items-center gap-0.5 text-center"
+              >
+                <span>{q.label}</span>
+                <span className="text-[11px] font-normal text-muted-foreground">{q.range}</span>
+              </Chip>
+            ))}
+          </div>
+        </Group>
+      )}
+
+      {/* Chapters */}
+      <Group
+        title="Chapter"
+        action={
+          chapters.length > 0 ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              onClick={() => setFilters({ ...filters, chapter: allChaptersSelected ? [] : [...chapters] })}
+            >
+              {allChaptersSelected ? "Clear" : "Select all"}
+            </button>
+          ) : null
+        }
+      >
+        <div className="divide-y divide-foreground/10 overflow-hidden rounded-lg border border-foreground/25">
+          {chapters.map((chapter) => {
+            const { num, title } = parseChapter(chapter);
+            const checked = filters.chapter.includes(chapter);
+            return (
+              <label
+                key={chapter}
+                htmlFor={`chapter-${chapter}`}
+                className={cn(
+                  "flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors",
+                  checked ? "bg-primary/10" : "hover:bg-foreground/5"
+                )}
+              >
+                <Checkbox
+                  id={`chapter-${chapter}`}
+                  checked={checked}
+                  onCheckedChange={() => toggleIn("chapter", chapter)}
+                />
+                {num && (
+                  <span
+                    className={cn(
+                      "flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold",
+                      checked ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground/80"
+                    )}
+                  >
+                    {num}
+                  </span>
+                )}
+                <span className="flex-1 text-sm leading-snug">{title}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{chapterCounts[chapter] ?? 0}</span>
+              </label>
+            );
+          })}
+          {chapters.length === 0 && <p className="p-3 text-xs text-muted-foreground">No chapters found.</p>}
+        </div>
+      </Group>
+
+      {/* Type */}
+      <Group title="Question type">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Question type">
+          {questionTypeOptions.map((t) => (
+            <Chip
+              key={t.id}
+              role="checkbox"
+              active={filters.questionType.includes(t.id)}
+              onClick={() => toggleIn("questionType", t.id)}
+            >
+              {t.label}
+            </Chip>
+          ))}
+        </div>
+      </Group>
+
+      {/* Quick filters */}
+      <Group title="More options">
+        <div className="space-y-2">
+          <ToggleRow
+            id="recent-only"
+            icon={<CalendarClock className="h-4 w-4" />}
+            title="Added in the last month"
+            description={`Only questions added within the last ${RECENT_DAYS} days.`}
+            checked={!!filters.recentOnly}
+            onChange={(v) => setFilters({ ...filters, recentOnly: v })}
+          />
+          <ToggleRow
+            id="saved-only"
+            icon={<Bookmark className="h-4 w-4" />}
+            title="Saved questions"
+            description="Only questions you bookmarked."
+            checked={filters.showSavedOnly}
+            onChange={(v) => setFilters({ ...filters, showSavedOnly: v })}
+          />
+          <ToggleRow
+            id="group-similar"
+            icon={<Link2 className="h-4 w-4" />}
+            title="Group similar options"
+            description="Put questions with similar choices next to each other."
+            checked={!!filters.groupSimilarOptions}
+            onChange={(v) => setFilters({ ...filters, groupSimilarOptions: v })}
+          />
+        </div>
+      </Group>
     </div>
   );
 }

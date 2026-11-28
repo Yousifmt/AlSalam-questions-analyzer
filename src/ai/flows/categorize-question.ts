@@ -43,8 +43,8 @@ const prompt = ai.definePrompt({
   - Chapter 5: Maintain Enterprise Campus Network Architecture
   - Chapter 6: Secure Cloud Network Architecture
   - Chapter 7: Explain Resiliency and Site Security Concepts
-  - Chapter 8: Evaluate Network Security Capabilities
-  - Chapter 9: Explain Vulnerability Management
+  - Chapter 8: Explain Vulnerability Management
+  - Chapter 9: Evaluate Network Security Capabilities
   - Chapter 10: Assess Endpoint Security Capabilities
   - Chapter 11: Enhance Application Security Capabilities
   - Chapter 12: Explain Alerting and Monitoring Concepts

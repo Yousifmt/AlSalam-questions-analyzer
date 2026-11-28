@@ -16,7 +16,6 @@ import {
   RefreshCcw,
   FileText,
   Download,
-  Wand2,
   CopyCheck,
   Lock,
   Unlock,
@@ -56,6 +55,9 @@ type HeaderProps = {
   onGenerateExam: () => void;
   onResetView: () => void;
   filteredQuestions: Question[];
+  isOldSection?: boolean;
+  /** number of active filter groups, shown as a badge on the Filters button */
+  activeFilterCount?: number;
 };
 
 export default function Header({
@@ -70,6 +72,8 @@ export default function Header({
   onGenerateExam,
   onResetView,
   filteredQuestions,
+  isOldSection = false,
+  activeFilterCount = 0,
 }: HeaderProps) {
   const [isPasteDialogOpen, setIsPasteDialogOpen] = React.useState(false);
   const [isUnlockDialogOpen, setIsUnlockDialogOpen] = React.useState(false);
@@ -154,6 +158,14 @@ export default function Header({
             >
               <Filter className="h-4 w-4 md:mr-2" />
               <span className="hidden md:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span
+                  className="ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-none text-primary-foreground"
+                  aria-label={`${activeFilterCount} active filters`}
+                >
+                  {activeFilterCount}
+                </span>
+              )}
             </Button>
 
             <div className="relative flex-grow w-full">
@@ -294,10 +306,6 @@ export default function Header({
 
                   <DropdownMenuItem onSelect={() => setIsPasteDialogOpen(true)}>
                     <PlusCircle className="mr-2 h-4 w-4" /> Add questions
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem onSelect={() => router.push("/categorize")}>
-                    <Wand2 className="mr-2 h-4 w-4" /> Batch categorize
                   </DropdownMenuItem>
 
                   <DropdownMenuItem onSelect={() => router.push("/duplicates")}>
