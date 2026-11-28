@@ -45,13 +45,13 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, onStartExam }: ExamOption
         
         <div className="py-4">
             <RadioGroup value={mode} onValueChange={(value: ExamMode) => setMode(value)}>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-3 rounded-lg py-2">
                     <RadioGroupItem value="during" id="during" />
-                    <Label htmlFor="during">Show answers during the exam</Label>
+                    <Label htmlFor="during" className="flex-1 cursor-pointer py-1.5 text-base">Show answers during the exam</Label>
                 </div>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-3 rounded-lg py-2">
                     <RadioGroupItem value="after" id="after" />
-                    <Label htmlFor="after">Show answers only after finishing</Label>
+                    <Label htmlFor="after" className="flex-1 cursor-pointer py-1.5 text-base">Show answers only after finishing</Label>
                 </div>
             </RadioGroup>
         </div>

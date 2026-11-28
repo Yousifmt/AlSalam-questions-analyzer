@@ -140,34 +140,6 @@ export async function handleDeleteQuestion(
   }
 }
 
-export async function handleUpdateMultipleQuestions(questions: Question[]): Promise<{ success: boolean }> {
-    if (!questions || questions.length === 0) {
-        console.error("Update failed: No questions provided.");
-        return { success: false };
-    }
-
-    try {
-        const batch = writeBatch(db);
-        const now = new Date().toISOString();
-
-        questions.forEach(q => {
-            const docRef = doc(db, 'questions', q.id);
-            // Create a new object for the update to avoid modifying the original
-            const dataToUpdate = { ...q, updatedAt: now };
-            // The document ID is part of the reference, not the data itself
-            delete (dataToUpdate as any).id;
-            batch.update(docRef, dataToUpdate);
-        });
-
-        await batch.commit();
-        return { success: true };
-    } catch (error) {
-        console.error('Error updating multiple questions in Firestore', error);
-        return { success: false };
-    }
-}
-
-
 export async function handleUpdateQuestion(question: Question): Promise<{ success: boolean }> {
     if (!question || !question.id) {
         console.error("Update failed: No question or question ID provided.");

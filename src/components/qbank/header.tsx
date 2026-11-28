@@ -16,7 +16,6 @@ import {
   RefreshCcw,
   FileText,
   Download,
-  Wand2,
   CopyCheck,
   Lock,
   Unlock,
@@ -56,6 +55,9 @@ type HeaderProps = {
   onGenerateExam: () => void;
   onResetView: () => void;
   filteredQuestions: Question[];
+  isOldSection?: boolean;
+  /** number of active filter groups, shown as a badge on the Filters button */
+  activeFilterCount?: number;
 };
 
 export default function Header({
@@ -70,6 +72,8 @@ export default function Header({
   onGenerateExam,
   onResetView,
   filteredQuestions,
+  isOldSection = false,
+  activeFilterCount = 0,
 }: HeaderProps) {
   const [isPasteDialogOpen, setIsPasteDialogOpen] = React.useState(false);
   const [isUnlockDialogOpen, setIsUnlockDialogOpen] = React.useState(false);
@@ -123,10 +127,10 @@ export default function Header({
 
   return (
     <>
-      <header className="flex-shrink-0 border-b border-border p-4 flex flex-col md:flex-row items-center justify-between gap-4 bg-background/80 backdrop-blur-sm">
+      <header className="flex-shrink-0 border-b border-border p-3 md:p-4 flex flex-col md:flex-row items-center justify-between gap-2 md:gap-4 bg-background/80 backdrop-blur-sm">
         {/* Left */}
         <div className="flex items-center gap-2 w-full md:w-auto justify-between md:justify-start">
-          <h2 className="font-headline text-xl md:text-2xl">
+          <h2 className="font-headline text-lg md:text-2xl">
             <span className="text-primary font-bold">Al-Salam</span>
             <span className="text-foreground"> Questions Analyzer</span>
           </h2>
@@ -149,11 +153,19 @@ export default function Header({
               variant="outline"
               onClick={onFilterClick}
               size="sm"
-              className={cn("md:w-auto w-fit", outlineStrong)}
+              className={cn("md:w-auto w-fit h-10 md:h-9 shrink-0", outlineStrong)}
               disabled={isExamMode}
             >
               <Filter className="h-4 w-4 md:mr-2" />
               <span className="hidden md:inline">Filters</span>
+              {activeFilterCount > 0 && (
+                <span
+                  className="ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold leading-none text-primary-foreground"
+                  aria-label={`${activeFilterCount} active filters`}
+                >
+                  {activeFilterCount}
+                </span>
+              )}
             </Button>
 
             <div className="relative flex-grow w-full">
@@ -161,7 +173,7 @@ export default function Header({
               <Input
                 type="text"
                 placeholder="Search questions..."
-                className={cn("pl-10 pr-10", inputStrong)}
+                className={cn("pl-10 pr-10 h-10 md:h-10", inputStrong)}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 disabled={isExamMode}
@@ -198,39 +210,41 @@ export default function Header({
         <div className="w-full md:w-auto flex flex-col md:flex-row items-end md:items-center justify-end gap-1 md:gap-2">
           <div className="flex w-full md:w-auto items-center justify-end gap-2">
             {isExamMode ? (
-              <Button onClick={onResetView} variant="destructive" size="sm">
+              <Button onClick={onResetView} variant="destructive" size="sm" className="h-10 md:h-9 shrink-0">
                 <RefreshCcw className="h-4 w-4 md:mr-2" />
                 <span className="hidden md:inline">Reset View</span>
-                <span className="md:hidden">Reset</span>
+                <span className="md:hidden ml-1.5">Reset</span>
               </Button>
             ) : (
-              <Button onClick={onGenerateExam} className="font-semibold" size="sm">
+              <Button onClick={onGenerateExam} className="font-semibold h-10 md:h-9 shrink-0" size="sm">
                 <FileText className="h-4 w-4 md:mr-2" />
                 <span className="hidden md:inline">Generate Exam</span>
-                <span className="md:hidden">Exam</span>
+                <span className="md:hidden ml-1.5">Exam</span>
               </Button>
             )}
 
             <Button
               variant="outline"
               size="sm"
-              className={outlineStrong}
+              className={cn("h-10 md:h-9 shrink-0", outlineStrong)}
               onClick={handleToggleAnswers}
               disabled={isExamMode}
+              aria-pressed={showAllAnswers}
             >
               {showAllAnswers ? (
-                <EyeOff className="h-4 w-4 md:mr-2" />
+                <EyeOff className="h-4 w-4 mr-1.5 md:mr-2" />
               ) : (
-                <Eye className="h-4 w-4 md:mr-2" />
+                <Eye className="h-4 w-4 mr-1.5 md:mr-2" />
               )}
-              <span>{showAllAnswers ? "Hide Answers" : "Show Answers"}</span>
+              <span className="md:hidden">Answers</span>
+              <span className="hidden md:inline">{showAllAnswers ? "Hide Answers" : "Show Answers"}</span>
             </Button>
 
             {/* ✅ Export always visible, behavior changes by lock state */}
             <Button
               variant="outline"
               size="icon"
-              className={cn("w-9 h-9", outlineStrong)}
+              className={cn("w-10 h-10 md:w-9 md:h-9 shrink-0", outlineStrong)}
               onClick={handleExportClick}
               disabled={isExamMode || filteredQuestions.length === 0}
               aria-label={isLocked ? "Export questions" : "Export options"}
@@ -242,15 +256,16 @@ export default function Header({
             <Button
               variant="outline"
               size="sm"
-              className={cn("w-auto", outlineStrong)}
+              className={cn("w-10 md:w-auto h-10 md:h-9 shrink-0 px-0 md:px-3", outlineStrong)}
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              aria-label="Toggle theme"
             >
               {mounted && theme === "dark" ? (
                 <Sun className="h-[1.2rem] w-[1.2rem]" />
               ) : (
                 <Moon className="h-[1.2rem] w-[1.2rem]" />
               )}
-              <span className="ml-2">
+              <span className="ml-2 hidden md:inline">
                 {mounted ? (theme === "dark" ? "Light" : "Dark") : "..."}
               </span>
             </Button>
@@ -258,7 +273,7 @@ export default function Header({
             <Button
               variant="outline"
               size="icon"
-              className={cn("w-9 h-9", outlineStrong)}
+              className={cn("w-10 h-10 md:w-9 md:h-9 shrink-0", outlineStrong)}
               onClick={() => setIsUnlockDialogOpen(true)}
               aria-label="Toggle lock"
             >
@@ -272,7 +287,7 @@ export default function Header({
                   <Button
                     variant="outline"
                     size="icon"
-                    className={cn("w-9 h-9", outlineStrong)}
+                    className={cn("w-10 h-10 md:w-9 md:h-9 shrink-0", outlineStrong)}
                     aria-label="Open admin actions"
                   >
                     <EllipsisVertical className="h-5 w-5" />
@@ -294,10 +309,6 @@ export default function Header({
 
                   <DropdownMenuItem onSelect={() => setIsPasteDialogOpen(true)}>
                     <PlusCircle className="mr-2 h-4 w-4" /> Add questions
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem onSelect={() => router.push("/categorize")}>
-                    <Wand2 className="mr-2 h-4 w-4" /> Batch categorize
                   </DropdownMenuItem>
 
                   <DropdownMenuItem onSelect={() => router.push("/duplicates")}>
