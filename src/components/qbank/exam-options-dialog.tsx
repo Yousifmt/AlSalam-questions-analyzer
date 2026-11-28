@@ -2,7 +2,18 @@
 "use client";
 
 import * as React from "react";
-import { Archive, ClipboardCheck, GraduationCap, Play, Shuffle, Timer } from "lucide-react";
+import {
+  Archive,
+  ClipboardCheck,
+  Dices,
+  GraduationCap,
+  ListChecks,
+  Play,
+  Shuffle,
+  Target,
+  Timer,
+  Trophy,
+} from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -15,15 +26,20 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Question } from "@/types";
 import { ChapterChecklist, Chip, Group, ToggleRow } from "./choice-controls";
+import { quizOptions } from "./filter-config";
 import {
   DEFAULT_EXAM_SETTINGS,
-  EXAM_COUNT_OPTIONS,
+  DEFAULT_TIME_FOR_KIND,
   EXAM_TIME_OPTIONS,
+  MOCK_QUESTION_COUNT,
   PASS_PERCENT,
+  examLabel,
   getExamPool,
+  getExamQuestionCount,
   loadExamSettings,
   saveExamSettings,
   type ExamFeedback,
+  type ExamKind,
   type ExamSettings,
 } from "./exam-config";
 
@@ -40,6 +56,27 @@ const chapterNumber = (c: string) => {
   const m = c.match(/Chapter (\d+)/);
   return m ? parseInt(m[1], 10) : 999;
 };
+
+const kindOptions: { id: ExamKind; title: string; description: string; icon: React.ReactNode }[] = [
+  {
+    id: "mock",
+    title: "Mock exam",
+    description: `${MOCK_QUESTION_COUNT} random questions from all chapters, like the real exam.`,
+    icon: <Trophy className="h-5 w-5" />,
+  },
+  {
+    id: "quiz",
+    title: "Quiz",
+    description: "Pick one of the 6 quizzes. Each quiz has its own set of questions.",
+    icon: <ListChecks className="h-5 w-5" />,
+  },
+  {
+    id: "chapter",
+    title: "Chapter test",
+    description: "Test yourself on one or more chapters.",
+    icon: <Target className="h-5 w-5" />,
+  },
+];
 
 const feedbackOptions: { id: ExamFeedback; title: string; description: string; icon: React.ReactNode }[] = [
   {
@@ -58,17 +95,14 @@ const feedbackOptions: { id: ExamFeedback; title: string; description: string; i
 
 export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onStartExam }: ExamOptionsDialogProps) {
   const [settings, setSettings] = React.useState<ExamSettings>(DEFAULT_EXAM_SETTINGS);
-  const [customChapters, setCustomChapters] = React.useState(false);
 
   // load the last used settings every time the dialog opens
   React.useEffect(() => {
-    if (!isOpen) return;
-    const saved = loadExamSettings();
-    setSettings(saved);
-    setCustomChapters(saved.chapters.length > 0);
+    if (isOpen) setSettings(loadExamSettings());
   }, [isOpen]);
 
   const update = (patch: Partial<ExamSettings>) => setSettings((s) => ({ ...s, ...patch }));
+  const setKind = (kind: ExamKind) => update({ kind, timeLimitMin: DEFAULT_TIME_FOR_KIND[kind] });
 
   const allChapters = React.useMemo(() => {
     const set = new Set<string>();
@@ -79,19 +113,27 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
   // questions per chapter, given the "include old questions" choice
   const chapterCounts = React.useMemo(() => {
     const counts: Record<string, number> = {};
-    getExamPool(currentPool, oldPool, { chapters: [], includeOld: settings.includeOld }).forEach((q) => {
+    getExamPool(currentPool, oldPool, {
+      ...settings,
+      kind: "mock",
+    }).forEach((q) => {
       counts[q.chapter] = (counts[q.chapter] ?? 0) + 1;
     });
     return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPool, oldPool, settings.includeOld]);
 
-  const effectiveChapters = customChapters ? settings.chapters : [];
-  const available =
-    customChapters && settings.chapters.length === 0
-      ? 0
-      : getExamPool(currentPool, oldPool, { chapters: effectiveChapters, includeOld: settings.includeOld }).length;
-  const questionCount = Math.min(settings.count, available);
+  // questions in each quiz
+  const quizCounts = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    quizOptions.forEach((q) => {
+      counts[q.id] = getExamPool(currentPool, oldPool, { ...settings, kind: "quiz", quizId: q.id }).length;
+    });
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPool, oldPool]);
 
+  const questionCount = getExamQuestionCount(currentPool, oldPool, settings);
   const timeLabel = settings.timeLimitMin ? `${settings.timeLimitMin} min` : "No time limit";
   const modeLabel = settings.feedback === "after" ? "Exam mode" : "Practice mode";
 
@@ -103,10 +145,12 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
     });
 
   const handleStart = () => {
-    const finalSettings: ExamSettings = { ...settings, chapters: effectiveChapters };
-    saveExamSettings(finalSettings);
-    onStartExam(finalSettings);
+    saveExamSettings(settings);
+    onStartExam(settings);
   };
+
+  const showShuffleQuestions = settings.kind !== "mock";
+  const showIncludeOld = settings.kind !== "quiz" && oldPool.length > 0;
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -117,36 +161,75 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
             Practice Exam
           </DialogTitle>
           <DialogDescription className="text-foreground/65">
-            Build an exam from the question bank. Pass mark: {PASS_PERCENT}%.
+            Take a mock exam, solve a quiz, or test yourself on a chapter. Pass mark: {PASS_PERCENT}%.
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-5">
-          <Group title="Number of questions">
-            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Number of questions">
-              {EXAM_COUNT_OPTIONS.map((n) => (
-                <Chip
-                  key={n}
-                  active={settings.count === n}
-                  onClick={() => update({ count: n })}
-                  className="py-3 text-center text-base"
-                >
-                  {n}
-                </Chip>
-              ))}
+          <Group title="What do you want to take?">
+            <div className="space-y-2" role="radiogroup" aria-label="Type of exam">
+              {kindOptions.map((opt) => {
+                const active = settings.kind === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setKind(opt.id)}
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active ? "border-primary bg-primary/10" : "border-foreground/25 hover:bg-foreground/10"
+                    )}
+                  >
+                    <span className={cn("mt-0.5", active ? "text-primary" : "text-foreground/70")}>{opt.icon}</span>
+                    <span className="flex flex-col gap-0.5">
+                      <span className={cn("text-sm font-semibold", active && "text-primary")}>{opt.title}</span>
+                      <span className="text-xs leading-snug text-foreground/65">{opt.description}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </Group>
 
-          <Group title="Topics">
-            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Topics">
-              <Chip active={!customChapters} onClick={() => setCustomChapters(false)} className="text-center">
-                All chapters
-              </Chip>
-              <Chip active={customChapters} onClick={() => setCustomChapters(true)} className="text-center">
-                Choose chapters
-              </Chip>
-            </div>
-            {customChapters && (
+          {settings.kind === "quiz" && (
+            <Group title="Choose a quiz">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Quiz">
+                {quizOptions.map((q) => (
+                  <Chip
+                    key={q.id}
+                    active={settings.quizId === q.id}
+                    onClick={() => update({ quizId: q.id })}
+                    className="flex flex-col items-center gap-0.5 px-1 py-2.5 text-center"
+                  >
+                    <span>{q.label}</span>
+                    <span className="text-[11px] font-normal text-foreground/65">
+                      {quizCounts[q.id] ?? 0} questions
+                    </span>
+                  </Chip>
+                ))}
+              </div>
+            </Group>
+          )}
+
+          {settings.kind === "chapter" && (
+            <Group
+              title="Choose chapter(s)"
+              hint="Pick one chapter, or several to combine them."
+              action={
+                settings.chapters.length > 0 ? (
+                  <button
+                    type="button"
+                    className="-my-2 rounded px-1 py-2.5 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => update({ chapters: [] })}
+                  >
+                    Remove selection ({settings.chapters.length})
+                  </button>
+                ) : null
+              }
+            >
               <ChapterChecklist
                 chapters={allChapters}
                 selected={settings.chapters}
@@ -154,11 +237,11 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
                 onToggle={toggleChapter}
                 idPrefix="exam-chapter"
               />
-            )}
-          </Group>
+            </Group>
+          )}
 
           <Group title="Time limit">
-            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Time limit">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Time limit">
               {EXAM_TIME_OPTIONS.map((t) => (
                 <Chip
                   key={t.min}
@@ -202,6 +285,16 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
 
           <Group title="More options">
             <div className="space-y-2">
+              {showShuffleQuestions && (
+                <ToggleRow
+                  id="exam-shuffle-questions"
+                  icon={<Dices className="h-4 w-4" />}
+                  title="Randomize question order"
+                  description="Off = questions follow the order of the course slides."
+                  checked={settings.shuffleQuestions}
+                  onChange={(v) => update({ shuffleQuestions: v })}
+                />
+              )}
               <ToggleRow
                 id="exam-shuffle"
                 icon={<Shuffle className="h-4 w-4" />}
@@ -210,7 +303,7 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
                 checked={settings.shuffleOptions}
                 onChange={(v) => update({ shuffleOptions: v })}
               />
-              {oldPool.length > 0 && (
+              {showIncludeOld && (
                 <ToggleRow
                   id="exam-old"
                   icon={<Archive className="h-4 w-4" />}
@@ -226,33 +319,28 @@ export function ExamOptionsDialog({ isOpen, setIsOpen, currentPool, oldPool, onS
 
         <DialogFooter className="flex-col gap-3 border-t border-border bg-background p-4 sm:flex-col sm:space-x-0">
           <p className="flex items-center justify-center gap-1.5 text-center text-sm text-foreground/80" aria-live="polite">
-            {available === 0 ? (
+            {questionCount === 0 ? (
               <span className="text-amber-400">
-                {customChapters && settings.chapters.length === 0
+                {settings.kind === "chapter" && settings.chapters.length === 0
                   ? "Choose at least one chapter."
                   : "No questions available for this selection."}
               </span>
             ) : (
               <>
-                <Timer className="h-4 w-4 text-primary" />
+                <Timer className="h-4 w-4 shrink-0 text-primary" />
                 <span>
-                  <strong>{questionCount}</strong> questions · {timeLabel} · {modeLabel}
+                  <strong>{examLabel(settings)}</strong> · {questionCount} questions · {timeLabel} · {modeLabel}
                 </span>
               </>
             )}
           </p>
-          {available > 0 && available < settings.count && (
-            <p className="-mt-1 text-center text-xs text-foreground/65">
-              Only {available} questions match, so the exam will have {available}.
-            </p>
-          )}
           <div className="flex gap-2">
             <Button variant="outline" className="h-11 border-foreground/30" onClick={() => setIsOpen(false)}>
               Cancel
             </Button>
-            <Button className="h-11 flex-1 text-base font-semibold" onClick={handleStart} disabled={available === 0}>
+            <Button className="h-11 flex-1 text-base font-semibold" onClick={handleStart} disabled={questionCount === 0}>
               <Play className="mr-2 h-4 w-4" />
-              Start Exam
+              Start {settings.kind === "mock" ? "Exam" : settings.kind === "quiz" ? "Quiz" : "Test"}
             </Button>
           </div>
         </DialogFooter>

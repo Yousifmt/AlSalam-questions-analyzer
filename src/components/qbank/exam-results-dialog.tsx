@@ -13,6 +13,8 @@ type ExamResultsDialogProps = {
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   result: ExamResult | null;
+  /** e.g. "Quiz 3", "Mock exam", "Chapter 5 test" */
+  label?: string;
   onReviewAll: () => void;
   onReviewMistakes: () => void;
   onNewExam: () => void;
@@ -25,6 +27,7 @@ export function ExamResultsDialog({
   isOpen,
   setIsOpen,
   result,
+  label,
   onReviewAll,
   onReviewMistakes,
   onNewExam,
@@ -40,7 +43,7 @@ export function ExamResultsDialog({
         <DialogHeader className="space-y-1 border-b border-border p-5 pr-12 text-left">
           <DialogTitle className="flex items-center gap-2 font-headline text-2xl">
             <Trophy className={cn("h-6 w-6", result.passed ? "text-green-400" : "text-primary")} />
-            {result.timedOut ? "Time's up" : "Exam complete"}
+            {label ? `${label} ` : ""}{result.timedOut ? "- time's up" : "complete"}
           </DialogTitle>
           <DialogDescription className="text-foreground/65">
             {result.passed

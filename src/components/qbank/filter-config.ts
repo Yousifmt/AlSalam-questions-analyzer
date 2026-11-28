@@ -1,5 +1,6 @@
 // src/components/qbank/filter-config.ts
 // Single source of truth for the numbers used by the filters (page + filter UI).
+import type { Question } from "@/types";
 
 /** The newest N questions live in the main view; everything older goes to "Old Questions". */
 export const MAIN_QUESTIONS_LIMIT = 720;
@@ -39,3 +40,21 @@ export function parseChapter(chapter: string): { num: string; title: string } {
   const m = chapter.match(/^Chapter\s+(\d+)\s*:\s*(.*)$/i);
   return m ? { num: m[1], title: m[2] } : { num: "", title: chapter };
 }
+
+/* ---------- chapter / slide ordering (shared by the list, the quizzes and the exam) ---------- */
+
+export const getChapterNumber = (chapterString: string) => {
+  const match = chapterString?.match?.(/Chapter (\d+)/);
+  return match ? parseInt(match[1], 10) : Infinity;
+};
+
+// Questions without a slideOrder keep their previous relative order (sort is stable).
+export const getSlideOrder = (q: Question) => (typeof q.slideOrder === "number" ? q.slideOrder : 1e9);
+
+/** chapter first, then the position of the matching slide inside that chapter */
+export const compareByChapterThenSlide = (a: Question, b: Question, chapterDir: 1 | -1 = 1) => {
+  const ca = getChapterNumber(a.chapter);
+  const cb = getChapterNumber(b.chapter);
+  if (ca !== cb) return chapterDir * (ca < cb ? -1 : 1);
+  return getSlideOrder(a) - getSlideOrder(b);
+};

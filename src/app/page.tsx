@@ -36,6 +36,7 @@ import { ExamNavigatorDialog } from "@/components/qbank/exam-navigator-dialog";
 import { ExamResultsDialog } from "@/components/qbank/exam-results-dialog";
 import {
   buildExamResult,
+  examLabel,
   isAnswered,
   pickExamQuestions,
   type ExamResult,
@@ -51,7 +52,13 @@ import {
 } from "@/components/qbank/similar-options";
 
 import ActiveFilters from "@/components/qbank/active-filters";
-import { MAIN_QUESTIONS_LIMIT, RECENT_DAYS, getQuizSlice } from "@/components/qbank/filter-config";
+import {
+  MAIN_QUESTIONS_LIMIT,
+  RECENT_DAYS,
+  compareByChapterThenSlide,
+  getChapterNumber,
+  getQuizSlice,
+} from "@/components/qbank/filter-config";
 
 export type ExamMode = "during" | "after";
 export type { SortType };
@@ -76,22 +83,6 @@ const getCreatedAtDate = (val: any): Date | null => {
   }
   const d = new Date(val);
   return isNaN(d.getTime()) ? null : d;
-};
-
-const getChapterNumber = (chapterString: string) => {
-  const match = chapterString?.match?.(/Chapter (\d+)/);
-  return match ? parseInt(match[1], 10) : Infinity;
-};
-
-// Questions without a slideOrder keep their previous relative order (sort is stable).
-const getSlideOrder = (q: Question) => (typeof q.slideOrder === "number" ? q.slideOrder : 1e9);
-
-// chapter first, then the position of the matching slide inside that chapter
-const compareByChapterThenSlide = (a: Question, b: Question, chapterDir: 1 | -1 = 1) => {
-  const ca = getChapterNumber(a.chapter);
-  const cb = getChapterNumber(b.chapter);
-  if (ca !== cb) return chapterDir * (ca < cb ? -1 : 1);
-  return getSlideOrder(a) - getSlideOrder(b);
 };
 
 export default function Home() {
@@ -794,6 +785,7 @@ export default function Home() {
           isOpen={isResultsDialogOpen}
           setIsOpen={setIsResultsDialogOpen}
           result={examResult}
+          label={examLabel(examSettings)}
           onReviewAll={() => {
             setIsResultsDialogOpen(false);
             setReviewMistakesOnly(false);

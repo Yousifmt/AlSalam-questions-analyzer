@@ -1,17 +1,28 @@
 // src/components/qbank/exam-config.ts
 // Settings, question picking and grading logic for the practice exam.
 import type { Question } from "@/types";
+import { QUIZ_IDS, compareByChapterThenSlide, getQuizSlice, quizOptions } from "./filter-config";
 
 /** "during" = practice mode (feedback after each question), "after" = real-exam mode (answers at the end). */
 export type ExamFeedback = "during" | "after";
 
+/**
+ * mock    - 90 random questions from all chapters, like the real exam
+ * quiz    - one of the 6 quizzes (the same 120 questions the Quiz filter shows)
+ * chapter - a test on one or more chapters
+ */
+export type ExamKind = "mock" | "quiz" | "chapter";
+
 export type ExamSettings = {
-  /** how many questions to draw */
-  count: number;
-  /** chapters to draw from; empty = all chapters */
+  kind: ExamKind;
+  /** quiz id ("quiz1".."quiz6"), used when kind === "quiz" */
+  quizId: string;
+  /** chapters to test, used when kind === "chapter" */
   chapters: string[];
-  /** also draw from "Old Questions" */
+  /** also draw from "Old Questions" (mock and chapter tests) */
   includeOld: boolean;
+  /** mix the order of the questions (quiz and chapter tests; a mock is always random) */
+  shuffleQuestions: boolean;
   /** time limit in minutes; 0 = no limit */
   timeLimitMin: number;
   feedback: ExamFeedback;
@@ -19,40 +30,51 @@ export type ExamSettings = {
   shuffleOptions: boolean;
 };
 
-export const EXAM_COUNT_OPTIONS = [30, 60, 90] as const;
+/** A mock exam always has exactly this many questions. */
+export const MOCK_QUESTION_COUNT = 90;
+
 export const EXAM_TIME_OPTIONS = [
   { min: 0, label: "No limit" },
   { min: 30, label: "30 min" },
   { min: 60, label: "60 min" },
   { min: 90, label: "90 min" },
+  { min: 120, label: "120 min" },
 ] as const;
+
+/** Suggested time limit when the user switches to a kind of exam. */
+export const DEFAULT_TIME_FOR_KIND: Record<ExamKind, number> = { mock: 90, quiz: 0, chapter: 0 };
 
 /** Score (in %) needed to pass a practice exam. */
 export const PASS_PERCENT = 80;
 
 export const DEFAULT_EXAM_SETTINGS: ExamSettings = {
-  count: 90,
+  kind: "mock",
+  quizId: "quiz1",
   chapters: [],
   includeOld: false,
-  timeLimitMin: 90,
+  shuffleQuestions: true,
+  timeLimitMin: DEFAULT_TIME_FOR_KIND.mock,
   feedback: "after",
   shuffleOptions: false,
 };
 
-const STORAGE_KEY = "alsalam_exam_settings_v1";
+const STORAGE_KEY = "alsalam_exam_settings_v2";
 
 export function loadExamSettings(): ExamSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_EXAM_SETTINGS;
     const s = JSON.parse(raw);
+    const kind: ExamKind = s.kind === "quiz" || s.kind === "chapter" ? s.kind : "mock";
     return {
-      count: EXAM_COUNT_OPTIONS.includes(s.count) ? s.count : DEFAULT_EXAM_SETTINGS.count,
+      kind,
+      quizId: QUIZ_IDS.includes(s.quizId) ? s.quizId : DEFAULT_EXAM_SETTINGS.quizId,
       chapters: Array.isArray(s.chapters) ? s.chapters.filter((c: unknown) => typeof c === "string") : [],
       includeOld: !!s.includeOld,
+      shuffleQuestions: s.shuffleQuestions !== false,
       timeLimitMin: EXAM_TIME_OPTIONS.some((t) => t.min === s.timeLimitMin)
         ? s.timeLimitMin
-        : DEFAULT_EXAM_SETTINGS.timeLimitMin,
+        : DEFAULT_TIME_FOR_KIND[kind],
       feedback: s.feedback === "during" ? "during" : "after",
       shuffleOptions: !!s.shuffleOptions,
     };
@@ -83,15 +105,47 @@ export function shuffle<T>(arr: T[]): T[] {
 /** Questions an exam can actually use (they need answer choices). */
 const isUsable = (q: Question) => Array.isArray(q.options) && q.options.length > 1 && !!q.correctAnswer;
 
-export function getExamPool(current: Question[], old: Question[], settings: Pick<ExamSettings, "chapters" | "includeOld">) {
-  const base = (settings.includeOld ? [...current, ...old] : current).filter(isUsable);
-  return settings.chapters.length > 0 ? base.filter((q) => settings.chapters.includes(q.chapter)) : base;
+/** The pool a kind of exam draws from (before picking). */
+export function getExamPool(current: Question[], old: Question[], s: ExamSettings): Question[] {
+  if (s.kind === "quiz") {
+    // identical to the Quiz filter: the main pool in chapter/slide order, cut into equal quizzes
+    const sorted = [...current].sort((a, b) => compareByChapterThenSlide(a, b));
+    const slice = getQuizSlice(s.quizId, sorted.length);
+    return (slice ? sorted.slice(slice[0], slice[1]) : []).filter(isUsable);
+  }
+  const base = (s.includeOld ? [...current, ...old] : current).filter(isUsable);
+  if (s.kind === "chapter") {
+    return s.chapters.length > 0 ? base.filter((q) => s.chapters.includes(q.chapter)) : [];
+  }
+  return base;
 }
 
-export function pickExamQuestions(current: Question[], old: Question[], settings: ExamSettings): Question[] {
-  const picked = shuffle(getExamPool(current, old, settings)).slice(0, settings.count);
+/** How many questions the exam will have. */
+export function getExamQuestionCount(current: Question[], old: Question[], s: ExamSettings): number {
+  const pool = getExamPool(current, old, s).length;
+  return s.kind === "mock" ? Math.min(MOCK_QUESTION_COUNT, pool) : pool;
+}
+
+export function pickExamQuestions(current: Question[], old: Question[], s: ExamSettings): Question[] {
+  const pool = getExamPool(current, old, s);
+  let picked: Question[];
+  if (s.kind === "mock") picked = shuffle(pool).slice(0, MOCK_QUESTION_COUNT);
+  else if (s.shuffleQuestions) picked = shuffle(pool);
+  else picked = [...pool].sort((a, b) => compareByChapterThenSlide(a, b));
   // answers are matched by text, so shuffling the choices never breaks the correct answer
-  return settings.shuffleOptions ? picked.map((q) => ({ ...q, options: shuffle(q.options ?? []) })) : picked;
+  return s.shuffleOptions ? picked.map((q) => ({ ...q, options: shuffle(q.options ?? []) })) : picked;
+}
+
+/** Short name of an exam, e.g. "Mock exam", "Quiz 3", "Chapter 5 test". */
+export function examLabel(s: ExamSettings | null): string {
+  if (!s) return "Exam";
+  if (s.kind === "mock") return "Mock exam";
+  if (s.kind === "quiz") return quizOptions.find((q) => q.id === s.quizId)?.label ?? "Quiz";
+  const nums = s.chapters
+    .map((c) => c.match(/Chapter (\d+)/)?.[1])
+    .filter(Boolean)
+    .sort((a, b) => Number(a) - Number(b));
+  return nums.length === 1 ? `Chapter ${nums[0]} test` : nums.length > 1 ? `Chapters ${nums.join(", ")} test` : "Chapter test";
 }
 
 /* ------------------------------ grading ------------------------------ */
