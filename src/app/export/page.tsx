@@ -251,7 +251,7 @@ export default function ExportPage() {
                     )}
 
                     <p className="text-muted-foreground">
-                      <span className="font-bold text-foreground">Answer: </span>
+                      <span className="font-bold text-card-foreground">Answer: </span>
                       {Array.isArray(q.correctAnswer)
                         ? q.correctAnswer.join(", ")
                         : q.correctAnswer}

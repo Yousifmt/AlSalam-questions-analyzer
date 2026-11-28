@@ -28,7 +28,7 @@ function Group({
       <div className="flex items-end justify-between gap-2">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground/70">{title}</h3>
-          {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+          {hint && <p className="mt-0.5 text-xs text-foreground/65">{hint}</p>}
         </div>
         {action}
       </div>
@@ -96,10 +96,15 @@ function ToggleRow({
         <span className={cn("mt-0.5", checked ? "text-primary" : "text-foreground/70")}>{icon}</span>
         <span className="flex flex-col gap-0.5">
           <span className="text-sm font-medium leading-tight">{title}</span>
-          <span className="text-xs font-normal leading-snug text-muted-foreground">{description}</span>
+          <span className="text-xs font-normal leading-snug text-foreground/65">{description}</span>
         </span>
       </Label>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onChange}
+        className="data-[state=unchecked]:bg-foreground/35"
+      />
     </div>
   );
 }
@@ -121,8 +126,8 @@ type FilterPanelProps = {
 };
 
 const sortOptions: { id: SortType; label: string; icon: React.ReactNode }[] = [
-  { id: "chapter_asc", label: "Chapter 1 → 16", icon: <ArrowDownAZ className="h-4 w-4" /> },
-  { id: "chapter_desc", label: "Chapter 16 → 1", icon: <ArrowUpAZ className="h-4 w-4" /> },
+  { id: "chapter_asc", label: "Ch. 1 → 16", icon: <ArrowDownAZ className="h-4 w-4" /> },
+  { id: "chapter_desc", label: "Ch. 16 → 1", icon: <ArrowUpAZ className="h-4 w-4" /> },
   { id: "random", label: "Random", icon: <Shuffle className="h-4 w-4" /> },
 ];
 
@@ -147,8 +152,6 @@ export default function FilterPanel({
     });
   };
 
-  const allChaptersSelected = chapters.length > 0 && filters.chapter.length === chapters.length;
-
   return (
     <div className="space-y-7 p-5">
       {/* Section (only when there are old questions) */}
@@ -171,7 +174,7 @@ export default function FilterPanel({
                   {opt.icon}
                   {opt.label}
                 </span>
-                <span className="text-xs font-normal text-muted-foreground">{opt.count} questions</span>
+                <span className="text-xs font-normal text-foreground/65">{opt.count} questions</span>
               </Chip>
             ))}
           </div>
@@ -180,13 +183,13 @@ export default function FilterPanel({
 
       {/* Sort */}
       <Group title="Sort by">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Sort questions">
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Sort questions">
           {sortOptions.map((opt) => (
             <Chip
               key={opt.id}
               active={sort === opt.id}
               onClick={() => setSort(opt.id)}
-              className="flex items-center justify-center gap-1.5 text-center"
+              className="flex min-h-[3.25rem] flex-col items-center justify-center gap-1 px-1.5 text-center text-xs sm:text-sm"
             >
               {opt.icon}
               <span className="whitespace-nowrap">{opt.label}</span>
@@ -205,7 +208,7 @@ export default function FilterPanel({
               className="flex flex-col items-center gap-0.5 text-center"
             >
               <span>All</span>
-              <span className="text-[11px] font-normal text-muted-foreground">{currentCount}</span>
+              <span className="text-[11px] font-normal text-foreground/65">{currentCount}</span>
             </Chip>
             {quizOptions.map((q) => (
               <Chip
@@ -215,7 +218,7 @@ export default function FilterPanel({
                 className="flex flex-col items-center gap-0.5 text-center"
               >
                 <span>{q.label}</span>
-                <span className="text-[11px] font-normal text-muted-foreground">{q.range}</span>
+                <span className="text-[11px] font-normal text-foreground/65">{q.range}</span>
               </Chip>
             ))}
           </div>
@@ -226,13 +229,14 @@ export default function FilterPanel({
       <Group
         title="Chapter"
         action={
-          chapters.length > 0 ? (
+          // no chapter selected = all chapters are shown, so the action only appears once a selection exists
+          filters.chapter.length > 0 ? (
             <button
               type="button"
-              className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-              onClick={() => setFilters({ ...filters, chapter: allChaptersSelected ? [] : [...chapters] })}
+              className="-my-2 rounded px-1 py-2.5 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setFilters({ ...filters, chapter: [] })}
             >
-              {allChaptersSelected ? "Clear" : "Select all"}
+              Remove selection ({filters.chapter.length})
             </button>
           ) : null
         }
@@ -266,11 +270,11 @@ export default function FilterPanel({
                   </span>
                 )}
                 <span className="flex-1 text-sm leading-snug">{title}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{chapterCounts[chapter] ?? 0}</span>
+                <span className="text-xs tabular-nums text-foreground/65">{chapterCounts[chapter] ?? 0}</span>
               </label>
             );
           })}
-          {chapters.length === 0 && <p className="p-3 text-xs text-muted-foreground">No chapters found.</p>}
+          {chapters.length === 0 && <p className="p-3 text-xs text-foreground/65">No chapters found.</p>}
         </div>
       </Group>
 

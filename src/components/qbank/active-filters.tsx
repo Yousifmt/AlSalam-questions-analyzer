@@ -105,7 +105,7 @@ export default function ActiveFilters({
 
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)} aria-label="Active filters">
-      <span className="mr-1 text-sm text-muted-foreground" aria-live="polite">
+      <span className="mr-1 text-sm text-foreground/65" aria-live="polite">
         <span className="font-semibold text-foreground">{resultCount}</span>{" "}
         {resultCount === 1 ? "question" : "questions"}
       </span>

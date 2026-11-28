@@ -72,9 +72,9 @@ export default function FilterSheet({
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
       <SheetContent side="left" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-        <SheetHeader className="space-y-1 border-b border-border p-5 pr-12">
+        <SheetHeader className="space-y-1 border-b border-border p-5 pr-12 text-left">
           <SheetTitle className="flex items-center gap-2 font-headline text-xl">
-            <SlidersHorizontal className={cn("h-5 w-5 text-primary", disabled && "text-muted-foreground")} />
+            <SlidersHorizontal className={cn("h-5 w-5 text-primary", disabled && "text-foreground/65")} />
             Filters
             {activeCount > 0 && (
               <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold leading-none text-primary-foreground">
@@ -82,7 +82,7 @@ export default function FilterSheet({
               </span>
             )}
           </SheetTitle>
-          <SheetDescription className="text-muted-foreground">
+          <SheetDescription className="text-foreground/65">
             {disabled ? "Filters are disabled during Exam Mode." : "Results update instantly as you choose."}
           </SheetDescription>
         </SheetHeader>
@@ -106,14 +106,14 @@ export default function FilterSheet({
         <SheetFooter className="flex-row gap-2 border-t border-border bg-background p-4 sm:space-x-0">
           <Button
             variant="outline"
-            className="border-foreground/30"
+            className="h-11 border-foreground/30"
             onClick={onClearAll}
             disabled={disabled || activeCount === 0}
           >
             <RotateCcw className="mr-2 h-4 w-4" />
             Reset
           </Button>
-          <Button className="flex-1" onClick={() => setIsOpen(false)}>
+          <Button className="h-11 flex-1 text-base font-semibold" onClick={() => setIsOpen(false)}>
             Show {resultCount} {resultCount === 1 ? "question" : "questions"}
           </Button>
         </SheetFooter>

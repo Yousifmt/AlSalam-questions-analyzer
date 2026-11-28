@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { type Question } from "@/types";
 import {
-  Bookmark, BrainCircuit, CheckCircle2, CheckSquare, Circle, Copy, Edit,
+  Bookmark, BrainCircuit, CheckCircle2, CheckSquare, Circle, Edit,
   MoreVertical, Sparkles, Trash2, Wand2, XCircle, Loader2
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -116,10 +116,16 @@ export default function QuestionCard({
     setIsFindingSimilar(true);
     toast({ title: "Finding similar questions...", description: "This may take a moment." });
     try {
-      const questionBank = allQuestions.map(q => ({ id: q.id, questionText: q.questionText }));
+      // The AI matches by answers, so options + correct answer must be sent too.
+      const toPayload = (q: Question) => ({
+        id: q.id,
+        questionText: q.questionText,
+        options: q.options ?? [],
+        correctAnswer: q.correctAnswer,
+      });
       const similar = await handleFindSimilarQuestions({
-        question: { id: question.id, questionText: question.questionText },
-        questionBank,
+        question: toPayload(question),
+        questionBank: allQuestions.map(toPayload),
       });
       setSimilarQuestions(similar);
       setIsSimilarDialogOpen(true);
@@ -280,16 +286,13 @@ export default function QuestionCard({
               {!isLocked && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0">
+                    <Button variant="ghost" size="icon" className="h-10 w-10 md:h-8 md:w-8 shrink-0" aria-label="Question actions">
                       <MoreVertical className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => setIsEditDialogOpen(true)}>
                       <Edit className="mr-2 h-4 w-4" />Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem>
-                      <Copy className="mr-2 h-4 w-4" />Duplicate
                     </DropdownMenuItem>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
@@ -323,7 +326,7 @@ export default function QuestionCard({
         <CardContent className="flex-grow">
           {question.imageUrl && (
             <div className="relative w-full max-w-2xl mx-auto aspect-video rounded-md overflow-hidden mb-4">
-              <Image src={question.imageUrl} alt="Question image" fill objectFit="contain" />
+              <Image src={question.imageUrl} alt="Question image" fill className="object-contain" />
             </div>
           )}
 
@@ -406,8 +409,10 @@ export default function QuestionCard({
             <Button
               variant="ghost"
               size="icon"
-              className={cn("h-8 w-8", isSaved ? "text-primary" : "text-muted-foreground")}
+              className={cn("h-10 w-10 md:h-8 md:w-8", isSaved ? "text-primary" : "text-muted-foreground")}
               onClick={() => onToggleSave(question.id)}
+              aria-label={isSaved ? "Remove bookmark" : "Bookmark question"}
+              aria-pressed={isSaved}
             >
               <Bookmark className={cn("h-4 w-4", isSaved && "fill-current")} />
             </Button>
@@ -427,7 +432,6 @@ export default function QuestionCard({
         savedQuestionIds={savedQuestionIds}
         onToggleSave={onToggleSave}
         onAnswerChange={onAnswerChange}
-        userAnswer={userAnswer}
         isExamFinished={isExamFinished}
       />
 

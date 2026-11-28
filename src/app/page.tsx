@@ -16,7 +16,7 @@ import FilterSheet, {
 } from "@/components/qbank/filter-sheet";
 import { LockProvider } from "@/context/lock-context";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { BackToTopButton } from "@/components/qbank/back-to-top";
@@ -502,6 +502,18 @@ export default function Home() {
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
+  // After the filter panel closes with different settings, jump back to the top of the new results.
+  const filterSnapshot = JSON.stringify([filters, sort, section]);
+  const filterSnapshotAtOpen = React.useRef("");
+  const handleFilterSheetOpenChange = (open: boolean) => {
+    if (open) {
+      filterSnapshotAtOpen.current = filterSnapshot;
+    } else if (filterSnapshotAtOpen.current !== filterSnapshot) {
+      window.scrollTo({ top: 0 });
+    }
+    setIsFilterSheetOpen(open);
+  };
+
   const handleSectionChange = (value: string) => {
     if (value !== "current" && value !== "old") return;
     setSection(value);
@@ -521,7 +533,7 @@ export default function Home() {
       <div className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-background text-foreground" ref={pageRef}>
         <FilterSheet
           isOpen={isFilterSheetOpen}
-          setIsOpen={setIsFilterSheetOpen}
+          setIsOpen={handleFilterSheetOpenChange}
           filters={filters}
           setFilters={setFilters}
           chapters={allChapters}
@@ -551,7 +563,7 @@ export default function Home() {
                 searchQuery={searchQuery}
                 setSearchQuery={setSearchQuery}
                 onQuestionsAdded={handleQuestionsAdded}
-                onFilterClick={() => setIsFilterSheetOpen(true)}
+                onFilterClick={() => handleFilterSheetOpenChange(true)}
                 questionCount={filteredQuestions.length}
                 showAllAnswers={showAllAnswers}
                 setShowAllAnswers={setShowAllAnswers}
@@ -566,7 +578,7 @@ export default function Home() {
                 <Button
                   variant="outline"
                   size="icon"
-                  className={cn("absolute right-4 -bottom-4 z-20 rounded-full h-8 w-8 border-2 border-background")}
+                  className={cn("absolute right-4 -bottom-4 z-20 rounded-full h-10 w-10 border-2 border-background")}
                   onClick={() => setIsHeaderVisible((prev) => !prev)}
                 >
                   <ChevronUp className="h-4 w-4" />
@@ -640,6 +652,23 @@ export default function Home() {
         )}
 
         {showBackToTop && <BackToTopButton onClick={scrollToTop} />}
+
+        {/* Phones: the header scrolls away while studying, so keep Filters one tap away */}
+        {isMobile && showBackToTop && !isExamMode && !isFilterSheetOpen && (
+          <Button
+            onClick={() => handleFilterSheetOpenChange(true)}
+            className="fixed bottom-6 left-4 z-40 h-12 gap-2 rounded-full px-5 shadow-lg"
+            aria-label={`Open filters${activeFilterCount ? `, ${activeFilterCount} active` : ""}`}
+          >
+            <SlidersHorizontal className="h-5 w-5" />
+            Filters
+            {activeFilterCount > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-foreground px-1.5 text-xs font-bold leading-none text-primary">
+                {activeFilterCount}
+              </span>
+            )}
+          </Button>
+        )}
 
         <ExamOptionsDialog
           isOpen={isExamOptionsDialogOpen}
