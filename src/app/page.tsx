@@ -29,7 +29,19 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogAction,
+  AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { ExamBar } from "@/components/qbank/exam-bar";
+import { ExamNavigatorDialog } from "@/components/qbank/exam-navigator-dialog";
+import { ExamResultsDialog } from "@/components/qbank/exam-results-dialog";
+import {
+  buildExamResult,
+  examLabel,
+  isAnswered,
+  pickExamQuestions,
+  type ExamResult,
+  type ExamSettings,
+} from "@/components/qbank/exam-config";
 import Footer from "@/components/qbank/footer";
 
 import {
@@ -40,9 +52,13 @@ import {
 } from "@/components/qbank/similar-options";
 
 import ActiveFilters from "@/components/qbank/active-filters";
-import { MAIN_QUESTIONS_LIMIT, RECENT_DAYS, getQuizSlice } from "@/components/qbank/filter-config";
-
-const EXAM_QUESTION_COUNT = 90;
+import {
+  MAIN_QUESTIONS_LIMIT,
+  RECENT_DAYS,
+  compareByChapterThenSlide,
+  getChapterNumber,
+  getQuizSlice,
+} from "@/components/qbank/filter-config";
 
 export type ExamMode = "during" | "after";
 export type { SortType };
@@ -69,22 +85,6 @@ const getCreatedAtDate = (val: any): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-const getChapterNumber = (chapterString: string) => {
-  const match = chapterString?.match?.(/Chapter (\d+)/);
-  return match ? parseInt(match[1], 10) : Infinity;
-};
-
-// Questions without a slideOrder keep their previous relative order (sort is stable).
-const getSlideOrder = (q: Question) => (typeof q.slideOrder === "number" ? q.slideOrder : 1e9);
-
-// chapter first, then the position of the matching slide inside that chapter
-const compareByChapterThenSlide = (a: Question, b: Question, chapterDir: 1 | -1 = 1) => {
-  const ca = getChapterNumber(a.chapter);
-  const cb = getChapterNumber(b.chapter);
-  if (ca !== cb) return chapterDir * (ca < cb ? -1 : 1);
-  return getSlideOrder(a) - getSlideOrder(b);
-};
-
 export default function Home() {
   const [questions, setQuestions] = React.useState<Question[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -106,8 +106,15 @@ export default function Home() {
   const [isExamOptionsDialogOpen, setIsExamOptionsDialogOpen] = React.useState(false);
   const [examAnswerMode, setExamAnswerMode] = React.useState<ExamMode>("during");
   const [isExamFinished, setIsExamFinished] = React.useState(false);
-  const [examScore, setExamScore] = React.useState(0);
+  const [examSettings, setExamSettings] = React.useState<ExamSettings | null>(null);
+  const [examStartedAt, setExamStartedAt] = React.useState(0);
+  const [examResult, setExamResult] = React.useState<ExamResult | null>(null);
+  const [flaggedIds, setFlaggedIds] = React.useState<string[]>([]);
+  const [reviewMistakesOnly, setReviewMistakesOnly] = React.useState(false);
   const [isResultsDialogOpen, setIsResultsDialogOpen] = React.useState(false);
+  const [isNavigatorOpen, setIsNavigatorOpen] = React.useState(false);
+  const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = React.useState(false);
+  const [isExitConfirmOpen, setIsExitConfirmOpen] = React.useState(false);
 
   const isMobile = useIsMobile();
   const [showBackToTop, setShowBackToTop] = React.useState(false);
@@ -408,65 +415,128 @@ export default function Home() {
     setIsExplanationPanelOpen(true);
   };
 
-  const startExam = (mode: ExamMode) => {
-    // Fisher-Yates shuffle (unbiased, unlike sort(() => 0.5 - Math.random()))
-    // The exam draws only from the main (current) questions, not the old ones.
-    const shuffled = [...currentPool];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    const examQuestions = shuffled.slice(0, EXAM_QUESTION_COUNT);
+  const startExam = (settings: ExamSettings) => {
+    // The exam draws from the main questions (and from the old ones if the user asked for it).
+    const examQuestions = pickExamQuestions(currentPool, oldPool, settings);
+    if (examQuestions.length === 0) return;
     setFilteredQuestions(examQuestions);
 
     setSection("current");
     setIsExamMode(true);
-    setExamAnswerMode(mode);
+    setExamAnswerMode(settings.feedback);
+    setExamSettings(settings);
+    setExamStartedAt(Date.now());
+    setExamResult(null);
+    setFlaggedIds([]);
+    setReviewMistakesOnly(false);
     setIsExamFinished(false);
     setUserAnswers({});
-    setExamScore(0);
     setShowAllAnswers(false);
 
     setSearchQuery("");
     setFilters({ ...initialFilters });
     setSort("chapter_asc");
     setIsExamOptionsDialogOpen(false);
+    window.scrollTo({ top: 0 });
   };
 
   const handleAnswerChange = (questionId: string, answer: string | string[]) => {
     setUserAnswers((prev) => ({ ...prev, [questionId]: answer }));
   };
 
-  const submitExam = () => {
-    let score = 0;
-    filteredQuestions.forEach((q) => {
-      const userAnswer = userAnswers[q.id];
-      if (!userAnswer) return;
+  const toggleFlag = (questionId: string) => {
+    setFlaggedIds((prev) =>
+      prev.includes(questionId) ? prev.filter((id) => id !== questionId) : [...prev, questionId]
+    );
+  };
 
-      if (Array.isArray(q.correctAnswer)) {
-        if (Array.isArray(userAnswer) && userAnswer.length === q.correctAnswer.length) {
-          const sortedUserAnswers = [...userAnswer].sort();
-          const sortedCorrectAnswers = [...q.correctAnswer].sort();
-          if (sortedUserAnswers.every((val, index) => val === sortedCorrectAnswers[index])) {
-            score++;
-          }
-        }
-      } else {
-        if (userAnswer === q.correctAnswer) score++;
-      }
-    });
-    setExamScore(score);
+  const answeredCount = React.useMemo(
+    () => (isExamMode ? filteredQuestions.filter((q) => isAnswered(userAnswers[q.id])).length : 0),
+    [isExamMode, filteredQuestions, userAnswers]
+  );
+
+  const submitExam = (timedOut = false) => {
+    const limitSec = (examSettings?.timeLimitMin ?? 0) * 60;
+    const spent = Math.round((Date.now() - examStartedAt) / 1000);
+    const result = buildExamResult(
+      filteredQuestions,
+      userAnswers,
+      limitSec > 0 ? Math.min(spent, limitSec) : spent,
+      limitSec,
+      timedOut
+    );
+    setExamResult(result);
     setIsExamFinished(true);
     setShowAllAnswers(true);
+    setReviewMistakesOnly(false);
+    setIsSubmitConfirmOpen(false);
+    setIsNavigatorOpen(false);
     setIsResultsDialogOpen(true);
+    window.scrollTo({ top: 0 });
   };
 
   const resetView = () => {
     setIsExamMode(false);
     setIsExamFinished(false);
     setUserAnswers({});
-    setExamScore(0);
+    setExamResult(null);
+    setExamSettings(null);
+    setFlaggedIds([]);
+    setReviewMistakesOnly(false);
+    setShowAllAnswers(false);
+    setIsResultsDialogOpen(false);
+    setIsNavigatorOpen(false);
+    setIsSubmitConfirmOpen(false);
+    setIsExitConfirmOpen(false);
+    window.scrollTo({ top: 0 });
   };
+
+  // leaving a running exam: ask first if there is progress to lose
+  const requestExitExam = () => {
+    if (isExamMode && !isExamFinished && answeredCount > 0) setIsExitConfirmOpen(true);
+    else resetView();
+  };
+
+  const jumpToQuestion = (id: string) => {
+    const go = () =>
+      document.getElementById(`exam-q-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (reviewMistakesOnly && examResult?.status[id] === "correct") {
+      setReviewMistakesOnly(false);
+      window.setTimeout(go, 250);
+    } else {
+      go();
+    }
+  };
+
+  const jumpToFirstUnanswered = () => {
+    const first = filteredQuestions.find((q) => !isAnswered(userAnswers[q.id]));
+    setIsSubmitConfirmOpen(false);
+    if (first) window.setTimeout(() => jumpToQuestion(first.id), 200);
+  };
+
+  // browsers: warn before closing/refreshing a running exam
+  React.useEffect(() => {
+    if (!isExamMode || isExamFinished) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isExamMode, isExamFinished]);
+
+  // in review, "Mistakes only" shows just the questions that were wrong or skipped (original numbers kept)
+  const displayedQuestions = React.useMemo(() => {
+    if (!(isExamMode && isExamFinished && reviewMistakesOnly && examResult)) return filteredQuestions;
+    return filteredQuestions.filter((q) => examResult.status[q.id] !== "correct");
+  }, [isExamMode, isExamFinished, reviewMistakesOnly, examResult, filteredQuestions]);
+
+  const examQuestionNumbers = React.useMemo(() => {
+    if (!(isExamMode && isExamFinished && reviewMistakesOnly)) return undefined;
+    const map: Record<string, number> = {};
+    filteredQuestions.forEach((q, i) => (map[q.id] = i + 1));
+    return map;
+  }, [isExamMode, isExamFinished, reviewMistakesOnly, filteredQuestions]);
 
   const handleQuestionsAdded = (newQuestions: Question[]) => {
     setQuestions((prev) => {
@@ -552,6 +622,34 @@ export default function Home() {
         />
 
         <div className="flex-1 flex flex-col w-full max-w-full overflow-x-hidden">
+          {isExamMode ? (
+            examResult && isExamFinished ? (
+              <ExamBar
+                phase="review"
+                result={examResult}
+                mistakesOnly={reviewMistakesOnly}
+                onToggleMistakes={() => {
+                  setReviewMistakesOnly((v) => !v);
+                  window.scrollTo({ top: 0 });
+                }}
+                onOpenResults={() => setIsResultsDialogOpen(true)}
+                onOpenNavigator={() => setIsNavigatorOpen(true)}
+                onExit={resetView}
+              />
+            ) : (
+              <ExamBar
+                phase="running"
+                total={filteredQuestions.length}
+                answered={answeredCount}
+                flagged={flaggedIds.length}
+                startedAt={examStartedAt}
+                timeLimitSec={(examSettings?.timeLimitMin ?? 0) * 60}
+                onTimeUp={() => submitExam(true)}
+                onOpenNavigator={() => setIsNavigatorOpen(true)}
+                onSubmit={() => setIsSubmitConfirmOpen(true)}
+              />
+            )
+          ) : (
           <div className="sticky top-0 z-30 w-full">
             <div
               className={cn(
@@ -599,6 +697,7 @@ export default function Home() {
               </Button>
             )}
           </div>
+          )}
 
           <main className="flex-1 w-full max-w-full overflow-x-hidden">
             {!isLoading && !isExamMode && activeFilterCount > 0 && (
@@ -622,7 +721,7 @@ export default function Home() {
               </div>
             ) : (
               <QuestionList
-                questions={filteredQuestions}
+                questions={displayedQuestions}
                 allQuestions={questions}
                 onExplainClick={handleExplainClick}
                 onDelete={handleQuestionDeleted}
@@ -635,7 +734,11 @@ export default function Home() {
                 examAnswerMode={examAnswerMode}
                 isExamFinished={isExamFinished}
                 userAnswers={userAnswers}
-                onSubmitExam={submitExam}
+                onSubmitExam={() => setIsSubmitConfirmOpen(true)}
+                flaggedIds={flaggedIds}
+                onToggleFlag={toggleFlag}
+                examStatusById={isExamFinished ? examResult?.status : undefined}
+                questionNumbers={examQuestionNumbers}
               />
             )}
           </main>
@@ -673,24 +776,89 @@ export default function Home() {
         <ExamOptionsDialog
           isOpen={isExamOptionsDialogOpen}
           setIsOpen={setIsExamOptionsDialogOpen}
+          currentPool={currentPool}
+          oldPool={oldPool}
           onStartExam={startExam}
         />
 
-        <AlertDialog open={isResultsDialogOpen} onOpenChange={setIsResultsDialogOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Exam Finished!</AlertDialogTitle>
-              <AlertDialogDescription className="text-gray-500 dark:text-gray-400">
-                You have completed the exam. Here is your score.
+        <ExamResultsDialog
+          isOpen={isResultsDialogOpen}
+          setIsOpen={setIsResultsDialogOpen}
+          result={examResult}
+          label={examLabel(examSettings)}
+          onReviewAll={() => {
+            setIsResultsDialogOpen(false);
+            setReviewMistakesOnly(false);
+            window.scrollTo({ top: 0 });
+          }}
+          onReviewMistakes={() => {
+            setIsResultsDialogOpen(false);
+            setReviewMistakesOnly(true);
+            window.scrollTo({ top: 0 });
+          }}
+          onNewExam={() => {
+            resetView();
+            setIsExamOptionsDialogOpen(true);
+          }}
+          onExit={resetView}
+        />
+
+        <ExamNavigatorDialog
+          isOpen={isNavigatorOpen}
+          setIsOpen={setIsNavigatorOpen}
+          questions={filteredQuestions}
+          answers={userAnswers}
+          flaggedIds={flaggedIds}
+          status={isExamFinished ? examResult?.status : undefined}
+          onJump={jumpToQuestion}
+          onExit={isExamFinished ? undefined : requestExitExam}
+        />
+
+        {/* confirm before submitting: shows what is still unanswered */}
+        <AlertDialog open={isSubmitConfirmOpen} onOpenChange={setIsSubmitConfirmOpen}>
+          <AlertDialogContent className="w-[calc(100%-1.5rem)] max-w-md">
+            <AlertDialogHeader className="text-left">
+              <AlertDialogTitle>Submit your exam?</AlertDialogTitle>
+              <AlertDialogDescription className="space-y-2 text-foreground/80">
+                <span className="block">
+                  You answered <strong>{answeredCount}</strong> of <strong>{filteredQuestions.length}</strong> questions.
+                </span>
+                {filteredQuestions.length - answeredCount > 0 && (
+                  <span className="block text-amber-400">
+                    {filteredQuestions.length - answeredCount} unanswered{" "}
+                    {filteredQuestions.length - answeredCount === 1 ? "question counts" : "questions count"} as wrong.
+                  </span>
+                )}
+                {flaggedIds.length > 0 && <span className="block">{flaggedIds.length} flagged for review.</span>}
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <div className="py-4 text-center text-4xl font-bold">
-              {examScore} / {filteredQuestions.length}
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogAction onClick={() => setIsResultsDialogOpen(false)}>
-                Review Answers
+            <AlertDialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+              <AlertDialogAction className="h-11 w-full" onClick={() => submitExam(false)}>
+                Submit now
               </AlertDialogAction>
+              {filteredQuestions.length - answeredCount > 0 && (
+                <Button variant="outline" className="h-11 w-full border-foreground/30" onClick={jumpToFirstUnanswered}>
+                  Go to first unanswered
+                </Button>
+              )}
+              <AlertDialogCancel className="mt-0 h-11 w-full">Keep working</AlertDialogCancel>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={isExitConfirmOpen} onOpenChange={setIsExitConfirmOpen}>
+          <AlertDialogContent className="w-[calc(100%-1.5rem)] max-w-md">
+            <AlertDialogHeader className="text-left">
+              <AlertDialogTitle>Exit the exam?</AlertDialogTitle>
+              <AlertDialogDescription className="text-foreground/80">
+                Your answers will be lost and no score will be recorded.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+              <AlertDialogCancel className="mt-0 h-11 w-full">Keep working</AlertDialogCancel>
+              <Button variant="destructive" className="h-11 w-full" onClick={resetView}>
+                Exit without submitting
+              </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

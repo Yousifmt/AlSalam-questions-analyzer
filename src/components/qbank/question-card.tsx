@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { type Question } from "@/types";
 import {
   Bookmark, BrainCircuit, CheckCircle2, CheckSquare, Circle, Edit,
-  MoreVertical, Sparkles, Trash2, Wand2, XCircle, Loader2
+  Flag, MoreVertical, Sparkles, Trash2, Wand2, XCircle, Loader2
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { handleDeleteQuestion, handleFindSimilarQuestions, handleCategorizeQuestion, handleUpdateQuestion } from "@/lib/actions";
@@ -23,6 +23,7 @@ import {
 import { EditQuestionDialog } from "./edit-question-dialog";
 import { useLock } from "@/context/lock-context";
 import { type ExamMode } from "@/app/page";
+import { type AnswerStatus } from "./exam-config";
 
 type QuestionCardProps = {
   question: Question;
@@ -40,6 +41,11 @@ type QuestionCardProps = {
   examAnswerMode?: ExamMode;
   isExamFinished?: boolean;
   userAnswer: string | string[] | null;
+  /** exam only: flag a question to come back to it */
+  isFlagged?: boolean;
+  onToggleFlag?: (questionId: string) => void;
+  /** exam review only: how the user did on this question */
+  examStatus?: AnswerStatus;
 };
 
 // 🔹 “NEW” badge window (days)
@@ -78,6 +84,9 @@ export default function QuestionCard({
   examAnswerMode = "during",
   isExamFinished = false,
   userAnswer,
+  isFlagged = false,
+  onToggleFlag,
+  examStatus,
 }: QuestionCardProps) {
   const { toast } = useToast();
   const { isLocked } = useLock();
@@ -88,6 +97,7 @@ export default function QuestionCard({
   const [isCategorizing, setIsCategorizing] = React.useState(false);
   const [isAnswered, setIsAnswered] = React.useState(false);
 
+  const examRunning = isExamMode && !isExamFinished;
   const isSaved = savedQuestionIds.includes(question.id);
   const isNew = isRecent((question as any).createdAt); // 👈 last 10 days
 
@@ -275,7 +285,19 @@ export default function QuestionCard({
             <CardTitle className="font-normal text-base leading-relaxed">
               {questionNumber && <span className="font-bold mr-2">{questionNumber}.</span>}
               {cleanQuestionText}
-              {isNew && <Badge className="ml-2 uppercase">New</Badge>}
+              {isNew && !isExamMode && <Badge className="ml-2 uppercase">New</Badge>}
+              {examStatus && (
+                <Badge
+                  className={cn(
+                    "ml-2 border-transparent text-white",
+                    examStatus === "correct" && "bg-green-600 hover:bg-green-600",
+                    examStatus === "wrong" && "bg-red-600 hover:bg-red-600",
+                    examStatus === "unanswered" && "bg-slate-500 hover:bg-slate-500"
+                  )}
+                >
+                  {examStatus === "correct" ? "Correct" : examStatus === "wrong" ? "Incorrect" : "Not answered"}
+                </Badge>
+              )}
             </CardTitle>
             <div className="flex items-center gap-2 pl-4">
               {similarityScore && (
@@ -283,7 +305,7 @@ export default function QuestionCard({
                   Similarity: {(similarityScore * 100).toFixed(0)}%
                 </Badge>
               )}
-              {!isLocked && (
+              {!isLocked && !isExamMode && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="h-10 w-10 md:h-8 md:w-8 shrink-0" aria-label="Question actions">
@@ -361,11 +383,28 @@ export default function QuestionCard({
         </CardContent>
 
         <CardFooter className="flex flex-col sm:flex-row justify-between items-center mt-4 gap-4">
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">{question.chapter}</Badge>
-          </div>
+          {!examRunning && (
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="secondary">{question.chapter}</Badge>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1">
+            {examRunning ? (
+              onToggleFlag && (
+                <Button
+                  variant="card-outline"
+                  size="sm"
+                  className={cn("h-10 px-3 md:h-9", isFlagged && "border-amber-500 bg-amber-400/20 text-amber-700")}
+                  onClick={() => onToggleFlag(question.id)}
+                  aria-pressed={isFlagged}
+                >
+                  <Flag className={cn("mr-2 h-4 w-4", isFlagged && "fill-current")} />
+                  {isFlagged ? "Flagged for review" : "Flag for review"}
+                </Button>
+              )
+            ) : (
+              <>
             {!isLocked && (
               <Button
                 variant="card-outline"
@@ -416,6 +455,8 @@ export default function QuestionCard({
             >
               <Bookmark className={cn("h-4 w-4", isSaved && "fill-current")} />
             </Button>
+              </>
+            )}
           </div>
         </CardFooter>
       </Card>
