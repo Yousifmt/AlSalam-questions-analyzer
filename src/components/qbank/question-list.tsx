@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { type Question } from "@/types";
 import QuestionCard from "./question-card";
 import { type ExamMode } from "@/app/page";
+import { type AnswerStatus } from "./exam-config";
 import { Button } from "../ui/button";
 
 const INITIAL_BATCH = 30;
@@ -25,6 +26,13 @@ type QuestionListProps = {
   isExamFinished?: boolean;
   userAnswers: Record<string, string | string[]>;
   onSubmitExam: () => void;
+  /** exam: ids of questions the user flagged for review */
+  flaggedIds?: string[];
+  onToggleFlag?: (questionId: string) => void;
+  /** exam review: result per question */
+  examStatusById?: Record<string, AnswerStatus>;
+  /** keep the original number of a question when only a part of the exam is shown */
+  questionNumbers?: Record<string, number>;
 };
 
 export default function QuestionList({ 
@@ -42,6 +50,10 @@ export default function QuestionList({
     isExamFinished,
     userAnswers,
     onSubmitExam,
+    flaggedIds,
+    onToggleFlag,
+    examStatusById,
+    questionNumbers,
 }: QuestionListProps) {
   // Render the list progressively: rendering hundreds of cards at once is very heavy on phones.
   // Exam mode (<= 90 questions) renders everything so "Submit Exam" is always reachable.
@@ -82,8 +94,8 @@ export default function QuestionList({
     <div className="p-4 space-y-4 max-w-screen-lg mx-auto w-full">
     {questions.length > 0 ? (
         shown.map((question, index) => (
+        <div key={question.id || index} id={`exam-q-${question.id}`} className="scroll-mt-20">
         <QuestionCard
-            key={question.id || index}
             question={question}
             allQuestions={allQuestions}
             onExplainClick={onExplainClick}
@@ -91,14 +103,18 @@ export default function QuestionList({
             onUpdate={onUpdate}
             showAllAnswers={showAllAnswers}
             isExamMode={isExamMode}
-            questionNumber={index + 1}
+            questionNumber={questionNumbers?.[question.id] ?? index + 1}
             savedQuestionIds={savedQuestionIds}
             onToggleSave={onToggleSave}
             onAnswerChange={onAnswerChange}
             examAnswerMode={examAnswerMode}
             isExamFinished={isExamFinished}
             userAnswer={userAnswers[question.id] || null}
+            isFlagged={flaggedIds?.includes(question.id) ?? false}
+            onToggleFlag={onToggleFlag}
+            examStatus={examStatusById?.[question.id]}
         />
+        </div>
         ))
     ) : (
         <div className="text-center py-16 text-gray-400">
