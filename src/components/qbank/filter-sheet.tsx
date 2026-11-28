@@ -15,6 +15,7 @@ import FilterPanel from "./filter-panel";
 import { RotateCcw, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
+import { useSwipeDismiss } from "@/hooks/use-swipe-dismiss";
 
 export type SortType = "chapter_asc" | "chapter_desc" | "random";
 export type QuestionSection = "current" | "old";
@@ -69,9 +70,16 @@ export default function FilterSheet({
   resultCount,
   activeCount,
 }: FilterSheetProps) {
+  // phones: swipe the panel to the left (right-to-left) to close it
+  const swipe = useSwipeDismiss({ direction: "left", onDismiss: () => setIsOpen(false) });
+  React.useEffect(() => {
+    if (isOpen) swipe.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
-      <SheetContent side="left" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
+      <SheetContent side="left" className="flex w-full flex-col gap-0 p-0 sm:max-w-md" {...swipe.bind}>
         <SheetHeader className="space-y-1 border-b border-border p-5 pr-12 text-left">
           <SheetTitle className="flex items-center gap-2 font-headline text-xl">
             <SlidersHorizontal className={cn("h-5 w-5 text-primary", disabled && "text-foreground/65")} />

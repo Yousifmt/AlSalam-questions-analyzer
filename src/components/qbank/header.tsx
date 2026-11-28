@@ -326,7 +326,7 @@ export default function Header({
           </div>
 
           <span
-            className={cn("text-xs text-foreground md:hidden", {
+            className={cn("self-start text-xs text-foreground md:hidden", {
               "font-bold text-primary": isExamMode,
             })}
           >

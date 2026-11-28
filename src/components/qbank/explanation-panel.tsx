@@ -36,6 +36,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useSwipeDismiss } from "@/hooks/use-swipe-dismiss";
 
 type Lang = "ar" | "en";
 type Level = "short" | "full";
@@ -276,6 +277,12 @@ function ShortcutsList({
 /* ------------------------------------------------------------------ */
 
 export function ExplanationPanel({ isOpen, setIsOpen, question }: ExplanationPanelProps) {
+  // phones: swipe the panel to the right (left-to-right) to close it
+  const swipe = useSwipeDismiss({ direction: "right", onDismiss: () => setIsOpen(false) });
+  React.useEffect(() => {
+    if (isOpen) swipe.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
   const [level, setLevel] = React.useState<Level>("short");
   // اللغة اللي اختارها المستخدم آخر مرة (محفوظة في المتصفح)
   const [savedLanguage, setSavedLanguage] = React.useState<Lang | null>(null);
@@ -513,7 +520,7 @@ export function ExplanationPanel({ isOpen, setIsOpen, question }: ExplanationPan
 
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl md:max-w-2xl lg:max-w-3xl">
+      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl md:max-w-2xl lg:max-w-3xl" {...swipe.bind}>
         {/* Header */}
         <SheetHeader className="space-y-3 border-b border-border bg-gradient-to-b from-primary/10 to-transparent p-5 text-left sm:p-6">
           <SheetTitle className="flex items-center gap-3 font-headline text-xl sm:text-2xl">
